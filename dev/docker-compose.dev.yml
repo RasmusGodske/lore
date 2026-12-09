@@ -1,0 +1,43 @@
+# Development stand-ins for the services lore talks to. Not for deployment.
+#   dev/up.sh        renders the Dex configs, starts everything, creates the buckets
+#   dev/down.sh      stops it (add -v to forget the data)
+# Two OpenID Connect providers (Dex, two issuers, so "Google" and "Authentik" both exist),
+# an S3 server with a bucket under compliance object lock and one without, and a gateway
+# that passes a caller's token on (or names the caller in a header).
+name: lore-dev
+services:
+  dex-google:
+    image: dexidp/dex:v2.41.1
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    volumes: ["./.generated/dex-google.yaml:/etc/dex/config.yaml:ro"]
+    ports: ["${DEX_GOOGLE_PORT:-5556}:5556"]
+    networks: { default: { aliases: [dex-google] } }
+  dex-authentik:
+    image: dexidp/dex:v2.41.1
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    volumes: ["./.generated/dex-authentik.yaml:/etc/dex/config.yaml:ro"]
+    ports: ["${DEX_AUTHENTIK_PORT:-5557}:5556"]
+    networks: { default: { aliases: [dex-authentik] } }
+  s3:
+    # Scality CloudServer: speaks the S3 API including object lock (compliance mode).
+    image: zenko/cloudserver:latest
+    environment:
+      SCALITY_ACCESS_KEY_ID: devaccess
+      SCALITY_SECRET_ACCESS_KEY: devsecretkey1
+      S3DATA: file
+      S3METADATA: file
+      REMOTE_MANAGEMENT_DISABLE: "1"
+    volumes: ["s3data:/usr/src/app/localData", "s3meta:/usr/src/app/localMetadata"]
+    ports: ["${DEV_S3_PORT:-8000}:8000"]
+  gateway:
+    image: node:22-alpine
+    working_dir: /app
+    command: ["node", "proxy.mjs"]
+    volumes: ["./gateway:/app:ro"]
+    environment:
+      TARGET: ${GATEWAY_TARGET:-http://lore-server:8080}
+      MODE: ${GATEWAY_MODE:-token}          # token: pass Authorization on; header: name the caller
+      HEADER_NAME: X-Forwarded-Email
+      HEADER_EMAIL: ${GATEWAY_EMAIL:-}
+    ports: ["${DEV_GATEWAY_PORT:-8490}:9000"]
+volumes: { s3data: {}, s3meta: {} }
