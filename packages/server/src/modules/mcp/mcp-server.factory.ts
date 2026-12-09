@@ -19,7 +19,7 @@ const CREATE_DESCRIPTION = `Create a session in one knowledge base: a fresh sand
 
 const text = (s: string) => ({ content: [{ type: "text" as const, text: s }] });
 const errorResult = (e: unknown) => ({
-  ...text(e instanceof TransportError ? `lore: ${e.message} (transport error ${e.code})` : `lore: ${e instanceof Error ? e.message : String(e)}`),
+  ...text(e instanceof TransportError ? `lore: ${(e.getResponse() as { error?: { message?: string } }).error?.message ?? e.message} (transport error ${e.code})` : `lore: ${e instanceof Error ? e.message : String(e)}`),
   isError: true,
 });
 
