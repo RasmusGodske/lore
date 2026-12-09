@@ -29,8 +29,6 @@ export interface LandingRequest {
   sessionId: string;
   workspace: string;
   baseCommit: string;
-  /** For a session fixing a side branch: the main it started beside. The commit gets it as a second parent, so the merge knows the fix already includes everything up to there. */
-  mergesMain?: string;
   /** The person's email: both git name and email of the commit. */
   email: string;
   message: string;
@@ -106,11 +104,29 @@ export class GitRepoService {
     return r.code === 0 ? r.stdout.trim() : null;
   }
 
-  /** Clone a branch (main by default) into a fresh workspace for a session. The workspace has no way back to the repository. */
-  async prepareWorkspace(slug: string, id: string, branch = "main"): Promise<{ baseCommit: string; mainCommit: string | null }> {
+  /**
+   * Clone a knowledge base into a fresh workspace for a session. The workspace has no way back to the repository.
+   * To fix a side branch, the workspace starts as the **current main merged into that branch**, made here and not by the agent:
+   * where the two disagree the files carry conflict markers for the agent to resolve. So a fix can never silently drop what
+   * main has gained, and the commit's only parent is what the workspace started from.
+   */
+  async prepareWorkspace(slug: string, id: string, branch = "main"): Promise<{ baseCommit: string }> {
     const ws = this.config.workspacePath(id);
     if (fs.existsSync(ws)) fs.rmSync(ws, { recursive: true, force: true });
-    await gitOrThrow(["clone", "--quiet", "--branch", branch, this.dir(slug), ws]);
+    let from = branch; let temp: string | null = null;
+    if (branch !== "main") {
+      const tip = await this.refSha(slug, `refs/heads/${branch}`); const main = await this.refSha(slug, "refs/heads/main");
+      if (!tip || !main) throw new Error(`'${branch}' or main is missing`);
+      const merged = await this.gitDir(slug, ["merge-tree", "--write-tree", "--no-messages", main, tip]);
+      if (merged.code > 1) throw new Error(`could not merge main into ${branch}: ${merged.stderr.trim()}`);
+      const ident = { GIT_AUTHOR_NAME: "lore", GIT_AUTHOR_EMAIL: "lore@localhost", GIT_COMMITTER_NAME: "lore", GIT_COMMITTER_EMAIL: "lore@localhost" };
+      const c = await this.gitDir(slug, ["commit-tree", merged.stdout.trim().split("\n")[0], "-p", tip, "-p", main, "-m", `Main merged into ${branch} to fix it`], ident);
+      if (c.code !== 0) throw new Error(`could not prepare the fix: ${c.stderr.trim()}`);
+      temp = `fix-merge/${id}`; from = temp;
+      await gitOrThrow(["--git-dir", this.dir(slug), "update-ref", `refs/heads/${temp}`, c.stdout.trim()]);
+    }
+    try { await gitOrThrow(["clone", "--quiet", "--branch", from, this.dir(slug), ws]); }
+    finally { if (temp) await this.gitDir(slug, ["update-ref", "-d", `refs/heads/${temp}`]); }
     const baseCommit = (await gitOrThrow(["rev-parse", "HEAD"], { cwd: ws })).trim();
     await gitOrThrow(["checkout", "--quiet", "-b", `session/${id}`], { cwd: ws });
     await gitOrThrow(["remote", "set-url", "origin", "unreachable:no-network"], { cwd: ws });
@@ -118,7 +134,7 @@ export class GitRepoService {
     await gitOrThrow(["config", "user.email", `session-${id}@lore.invalid`], { cwd: ws });
     const chown = await run("chown", ["-R", `${SANDBOX_UID}:${SANDBOX_UID}`, ws]);
     if (chown.code !== 0) this.log.warn(`chown of ${ws} failed: ${chown.stderr.trim()}`);
-    return { baseCommit, mainCommit: await this.refSha(slug, "refs/heads/main") };
+    return { baseCommit };
   }
 
   /**
@@ -144,12 +160,14 @@ export class GitRepoService {
           if (r.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.stderr.trim()}`);
           return r.stdout.trim();
         };
+        this.assertSize(req.workspace);
         await need(["read-tree", req.baseCommit]);
         await need(["add", "-A", "--", "."]);
+        await this.dropUnsafeEntries(g, need);
         const newTree = await need(["write-tree"]);
         const baseTree = await need(["rev-parse", `${req.baseCommit}^{tree}`]);
         if (newTree === baseTree) return { kind: "none" } as const;
-        const commit = await need(["commit-tree", newTree, "-p", req.baseCommit, ...(req.mergesMain ? ["-p", req.mergesMain] : []), "-m", req.message]);
+        const commit = await need(["commit-tree", newTree, "-p", req.baseCommit, "-m", req.message]);
 
         const main = await this.refSha(slug, "refs/heads/main");
         if (!main || main === req.baseCommit) {
@@ -238,6 +256,40 @@ export class GitRepoService {
     const rev = this.safeRev(sha); const f = this.safePath(file);
     const r = await this.gitDir(slug, ["show", "--format=", "-m", "--first-parent", "-p", "--no-color", rev, "--", f], this.literal);
     return r.code === 0 ? r.stdout : null;
+  }
+
+  /** The sandbox chooses what is in its workspace: refuse a commit past the limit rather than fill the disk with a huge file. */
+  private assertSize(dir: string) {
+    const limit = this.config.env.LORE_MAX_COMMIT_MB * 1024 * 1024;
+    let total = 0;
+    const walk = (d: string) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        if (e.name === ".git") continue;
+        const full = path.join(d, e.name);
+        if (e.isDirectory()) walk(full); else if (e.isFile()) { total += fs.lstatSync(full).size; if (total > limit) throw new Error(`the session's files are larger than the limit of ${this.config.env.LORE_MAX_COMMIT_MB} MB (LORE_MAX_COMMIT_MB)`); }
+      }
+    };
+    walk(dir);
+  }
+
+  /**
+   * Nothing the sandbox put in the index may point outside the knowledge base: a nested repository (a gitlink, which would record
+   * the head of whatever repository the path names) and a symbolic link that is absolute or climbs out are left out of the commit.
+   */
+  private async dropUnsafeEntries(g: (args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>, need: (args: string[]) => Promise<string>) {
+    const listing = await need(["ls-files", "-s", "-z"]);
+    for (const entry of listing.split("\0").filter(Boolean)) {
+      const m = /^(\d+) ([0-9a-f]+) (\d)\t(.*)$/s.exec(entry);
+      if (!m) continue;
+      const [, mode, sha, , file] = m;
+      let drop = mode === "160000";
+      if (mode === "120000") {
+        const target = (await g(["cat-file", "blob", sha])).stdout;
+        const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
+        drop = path.posix.isAbsolute(target) || target.includes("\0") || resolved.startsWith("..");
+      }
+      if (drop) await need(["update-index", "--force-remove", "--", file]);
+    }
   }
 
   /** A fixed side branch is deleted once its work is on main. */

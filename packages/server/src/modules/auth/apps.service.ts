@@ -26,6 +26,11 @@ export class AppsService {
     this.db.conn.prepare("INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES (?, ?, ?, ?)").run(c.id, c.name, JSON.stringify(c.redirect_uris), c.created_at);
     return c;
   }
+  /** Apps that registered and were never approved by anyone are forgotten after a day: the registry is open to the internet. */
+  purgeUnusedClients(): number {
+    const cutoff = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    return this.db.conn.prepare("DELETE FROM oauth_clients WHERE created_at < ? AND id NOT IN (SELECT client_id FROM oauth_grants)").run(cutoff).changes as number;
+  }
   clientCount(): number { return (this.db.conn.prepare("SELECT COUNT(*) AS n FROM oauth_clients").get() as { n: number }).n; }
   client(id: string): AppClient | undefined {
     const r = this.db.conn.prepare("SELECT * FROM oauth_clients WHERE id = ?").get(id) as { id: string; name: string; redirect_uris: string; created_at: string } | undefined;
@@ -86,10 +91,12 @@ export class AppsService {
     const h = hashSecret(refreshToken);
     const row = this.db.conn.prepare("SELECT * FROM oauth_tokens WHERE hash = ? AND kind = 'refresh'").get(h) as { grant_id: string; expires_at: string; used_at: string | null } | undefined;
     if (!row) return { error: "invalid_grant" };
-    if (row.used_at) { this.disconnect(row.grant_id); return { error: "invalid_grant" }; }
+    // A spent token presented again means a copy was taken, so the connection is revoked; but a client that fans out and refreshes twice at
+    // once is not a thief: within a few seconds of the first use the second gets a fresh pair too.
+    if (row.used_at && Date.now() - Date.parse(row.used_at) > 10_000) { this.disconnect(row.grant_id); return { error: "invalid_grant" }; }
     const grant = this.grant(row.grant_id);
     if (!grant || grant.revoked_at || row.expires_at < now()) return { error: "invalid_grant" };
-    this.db.conn.prepare("UPDATE oauth_tokens SET used_at = ? WHERE hash = ?").run(now(), h);
+    if (!row.used_at) this.db.conn.prepare("UPDATE oauth_tokens SET used_at = ? WHERE hash = ?").run(now(), h);
     return { grant, tokens: this.issueTokens(grant.id) };
   }
 

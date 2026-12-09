@@ -41,19 +41,30 @@ export class SigninService {
   ) {}
 
   /** The address this server is reached at: the public_url setting, else what the request says. */
-  baseUrl(req: { protocol: string; headers: Record<string, unknown> }): string {
+  baseUrl(req: { protocol: string; host?: string; hostname?: string }): string {
     const set = this.settings.get<string>("server.public_url");
-    if (set) return set.replace(/\/+$/, "");
-    const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "localhost").split(",")[0].trim();
-    const proto = String(req.headers["x-forwarded-proto"] ?? req.protocol).split(",")[0].trim();
-    return `${proto}://${host}`;
+    if (set) {
+      const u = new URL(set);
+      // over plain http only on loopback: a session cookie and a sign-in on an open network are not safe
+      if (u.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) throw badRequest("server.public_url must be an https address (plain http is for localhost only)");
+      return set.replace(/\/+$/, "");
+    }
+    // Without a configured address the request would decide where sign-in and OAuth send people (and whether cookies are Secure), so only a
+    // loopback address is answered: a real deployment sets server.public_url (or LORE_SERVER_PUBLIC_URL).
+    const name = req.hostname ?? "";
+    if (!["localhost", "127.0.0.1", "[::1]", "::1"].includes(name)) throw badRequest("this server does not know its own public address: set server.public_url (LORE_SERVER_PUBLIC_URL) before signing in or connecting apps");
+    return `${req.protocol}://${req.host ?? name}`;
   }
+
+  /** Whether the server is reached over https, which decides the cookie's Secure flag and name. */
+  isSecure(req: { protocol: string; host?: string; hostname?: string }): boolean { return this.baseUrl(req).startsWith("https:"); }
 
   async begin(a: { method: Method; purpose: Purpose; baseUrl: string; returnTo: string; expectEmail?: string }): Promise<{ url: string; binding: string }> {
     const doc = await discover(a.method).catch((e) => { throw badRequest(`${a.method.name}: ${e.message}`); });
     const state = randomUrlSafe(24); const nonce = randomUrlSafe(24); const verifier = randomUrlSafe(48);
     const redirectUri = `${a.baseUrl}/auth/callback`;
     this.sweep();
+    if (this.attempts.size >= 5_000) this.attempts.delete(this.attempts.keys().next().value!); // the oldest goes: a flood cannot grow this without end
     const binding = randomUrlSafe(16);
     this.attempts.set(state, { binding, methodId: a.method.id, purpose: a.purpose, verifier, nonce, redirectUri, returnTo: a.returnTo, expectEmail: a.expectEmail, expires: Date.now() + 10 * 60_000 });
     return { url: authorizationUrl(doc, a.method, { redirectUri, state, nonce, verifier, loginHint: a.expectEmail }), binding };
@@ -79,7 +90,7 @@ export class SigninService {
       this.activity.record({ kind: "sign-in-refused", email, method: method.id, ip, ok: false, detail: reason });
       return { kind: "refused", email, method: method.name };
     };
-    if (!email || !who.email_verified) return refuse("the provider gave no verified email address");
+    if (!email || !(who.email_verified === true || (who.email_verified === undefined && method.trust_unverified_email))) return refuse("the provider did not say the email address is verified");
 
     if (at.purpose === "test") {
       this.activity.record({ kind: "sign-in", email, method: method.id, ip, detail: "test sign-in" });
@@ -101,6 +112,7 @@ export class SigninService {
     if (user.disabled_at) return refuse("the person is disabled");
     const allowed = this.settings.get<string[]>("signing_in.allowed_domains") ?? [];
     if (allowed.length && !allowed.includes(email.split("@")[1])) return refuse(`the domain ${email.split("@")[1]} is not allowed`);
+    if (!this.methods.bindIdentity(user.id, method.issuer, who.subject)) return refuse("the provider's own id for this address is not the one first seen; an administrator must confirm the change");
     this.activity.record({ kind: "sign-in", user_id: user.id, email, method: method.id, ip });
     const s = this.web.start(user.id, method.id, ip);
     return { kind: "signed-in", cookie: s.cookie, expires: s.expires, returnTo: at.returnTo };

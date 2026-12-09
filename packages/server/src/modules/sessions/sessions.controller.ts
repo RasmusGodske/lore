@@ -3,15 +3,16 @@ import { ApiBearerAuth, ApiConsumes, ApiHeader, ApiOkResponse, ApiOperation, Api
 import { ZodResponse } from "nestjs-zod";
 import type { Request, Response } from "express";
 import { SessionsService } from "./sessions.service";
-import { SessionAccessGuard } from "./session-access.guard";
+import { SessionAccessGuard, OwnerOnly } from "./session-access.guard";
 import { AuditService } from "../audit";
 import { CurrentPrincipal } from "../auth";
 import type { Principal } from "../auth";
 import { AuditEventDto, CreateSessionDto, EventOutputDto, EventsQueryDto, ExecDto, ExecResultDto, ListSessionsQueryDto, SearchSessionsQueryDto, SessionDto, SessionEventsPageDto, SessionPageDto } from "./dto";
-import { badRequest, sessionNotFound } from "../api";
+import { AppAllowed, badRequest, sessionNotFound } from "../api";
 
 @ApiTags("sessions")
 @ApiBearerAuth()
+@AppAllowed()
 @Controller("sessions")
 export class SessionsController {
   constructor(private readonly sessions: SessionsService, private readonly audit: AuditService) {}
@@ -56,7 +57,7 @@ export class SessionsController {
   @ApiOperation({ summary: "What one command printed (the first part; the event says if it was cut)" })
   @ZodResponse({ status: 200, type: EventOutputDto })
   output(@CurrentPrincipal() p: Principal, @Param("id") id: string, @Param("eventId") eventId: string) {
-    this.sessions.getFor(p, id);
+    this.sessions.requireContentAccess(p, id);
     const o = this.audit.outputOf(id, Number(eventId));
     if (!o) throw sessionNotFound(id);
     return o;
@@ -74,6 +75,7 @@ export class SessionsController {
   close(@CurrentPrincipal() p: Principal, @Param("id") id: string) { return this.sessions.close(p, id); }
 
   @Post(":id/exec")
+  @OwnerOnly()
   @UseGuards(SessionAccessGuard)
   @ApiOperation({ summary: "Run a shell command in the session's sandbox. A non-zero exit code is a successful call" })
   @ZodResponse({ status: 200, type: ExecResultDto })
@@ -82,6 +84,7 @@ export class SessionsController {
   }
 
   @Post(":id/exec/stdin")
+  @OwnerOnly()
   @UseGuards(SessionAccessGuard)
   @ApiOperation({ summary: "Run a shell command with the request body streamed to its stdin. Command and options travel in headers" })
   @ApiConsumes("application/octet-stream")
@@ -106,7 +109,7 @@ export class SessionsController {
   @ApiProduces("application/x-ndjson", "application/json")
   @ApiOkResponse({ type: [AuditEventDto], description: "Audit events in order" })
   log(@CurrentPrincipal() p: Principal, @Param("id") id: string, @Query("format") format: string | undefined, @Res({ passthrough: true }) res: Response) {
-    this.sessions.getFor(p, id);
+    this.sessions.requireContentAccess(p, id);
     const rows = this.audit.forSession(id);
     if (format === "json") return rows.map(AuditService.toEvent);
     res.type("application/x-ndjson");

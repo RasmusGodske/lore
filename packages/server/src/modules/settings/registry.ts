@@ -16,6 +16,7 @@ const str = (max = 500) => z.string().trim().max(max);
 /** Every setting lore has, once. The environment name of a key is LORE_ + the key upper-cased, dots as underscores. */
 export const REGISTRY: SettingDef[] = [
   { key: "server.public_url", section: "server", type: "string", description: "The address people and sign-in providers reach this server at, e.g. https://lore.example.com. Redirect addresses are made from it.", schema: z.string().url().max(300) },
+  { key: "oauth.registration_enabled", section: "server", type: "boolean", default: true, description: "Let apps register themselves (dynamic client registration), which is how claude.ai and other MCP clients connect. Turn off to stop new apps from registering; connected apps keep working.", schema: z.boolean() },
   { key: "sessions.idle_minutes", section: "sessions", type: "number", default: 30, description: "A session idle this long is closed and its changes committed.", schema: z.number().int().min(1).max(1440) },
   { key: "activity.retention_days", section: "activity", type: "number", default: 365, description: "How long the activity log and the sessions are kept.", schema: z.number().int().min(1).max(3650) },
   { key: "signing_in.allowed_domains", section: "signing-in", type: "list", default: [], description: "Email domains allowed to sign in, as an extra check on top of the People list. Empty means no domain check.", schema: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)).max(50) },

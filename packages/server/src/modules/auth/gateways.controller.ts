@@ -6,7 +6,7 @@ import { Gateway, GatewaysService } from "./gateways.service";
 import { TrustedHeaderDto, CheckIssuerDto, CheckIssuerResultDto, CreateGatewayDto, GatewayDto, UpdateGatewayDto } from "./dto";
 import { badRequest } from "../api";
 
-const toDto = (g: Gateway): GatewayDto => ({ id: g.id, name: g.name, issuer: g.issuer, audience: g.audience, email_claim: g.email_claim, internal_address: g.internal_address, enabled: !!g.enabled, created_at: g.created_at });
+const toDto = (g: Gateway): GatewayDto => ({ id: g.id, name: g.name, issuer: g.issuer, audience: g.audience, email_claim: g.email_claim, internal_address: g.internal_address, enabled: !!g.enabled, created_at: g.created_at, trust_unverified_email: !!g.trust_unverified_email });
 
 @ApiTags("gateways")
 @ApiBearerAuth()

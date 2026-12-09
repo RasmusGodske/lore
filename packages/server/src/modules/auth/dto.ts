@@ -61,7 +61,7 @@ export class MeDto extends zodDto(z.object({
 
 export class GatewayDto extends zodDto(z.object({
   id: z.string(), name: z.string(), issuer: z.string(), audience: z.string(), email_claim: z.string(),
-  internal_address: z.string().nullable(), enabled: z.boolean(), created_at: z.string(),
+  internal_address: z.string().nullable(), enabled: z.boolean(), created_at: z.string(), trust_unverified_email: z.boolean(),
 })) {}
 
 export class CreateGatewayDto extends zodDto(z.object({
@@ -71,11 +71,12 @@ export class CreateGatewayDto extends zodDto(z.object({
   email_claim: z.string().min(1).max(60).default("email").describe("Which token field holds the person's email"),
   internal_address: z.string().url().optional().describe("Where this server reaches the issuer, if that differs from the issuer address"),
   enabled: z.boolean().default(true),
+  trust_unverified_email: z.boolean().default(false).describe("Accept a token whose email the provider does not mark as verified"),
 })) {}
 
 export class UpdateGatewayDto extends zodDto(z.object({
   name: z.string().min(1).max(60).optional(), issuer: z.string().url().optional(), audience: z.string().min(1).max(300).optional(),
-  email_claim: z.string().min(1).max(60).optional(), internal_address: z.string().url().nullable().optional(), enabled: z.boolean().optional(),
+  email_claim: z.string().min(1).max(60).optional(), internal_address: z.string().url().nullable().optional(), enabled: z.boolean().optional(), trust_unverified_email: z.boolean().optional(),
 })) {}
 
 export class CheckIssuerDto extends zodDto(z.object({ issuer: z.string().url(), internal_address: z.string().url().optional() })) {}

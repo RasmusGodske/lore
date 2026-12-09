@@ -120,8 +120,9 @@ describe("sessions", { skip: stack ? false : skipReason }, () => {
     assert.equal(listed.json.find((s: any) => s.id === b).changes, "unmerged");
 
     const fix = await open(owner, "fix the conflict", { branch: `unmerged/${b}` });
-    const state = await owner.exec(fix, `cat ${file}; git merge origin/main 2>&1 | tail -1`);
-    assert.match(state.json.stdout, /^uno\ndos\ntres\n/);
+    // lore made the merge of main into the branch; where they disagree the file carries conflict markers
+    const state = await owner.exec(fix, `cat ${file}`);
+    assert.match(state.json.stdout, /<<<<<<<[\s\S]*uno[\s\S]*=======[\s\S]*one[\s\S]*>>>>>>>/);
     await owner.exec(fix, `printf 'one\\ntwo\\nthree\\nuno\\ndos\\ntres\\n' > ${file}`);
     const fixed = await owner.close(fix);
     assert.equal(fixed.json.changes, "committed", fixed.text);
@@ -171,10 +172,10 @@ describe("sessions", { skip: stack ? false : skipReason }, () => {
     assert.equal((await reader.call("GET", "/sessions?all=true")).json.some((s: any) => s.id === id), false);
     assert.equal((await owner.call("GET", "/sessions")).json.some((s: any) => s.id === id), true);
     const denied = await reader.exec(id, "ls");
-    assert.equal(denied.status, 403);
-    assert.equal((await reader.close(id)).status, 403);
-    assert.equal((await admin.exec(id, "true")).json.exit_code, 0);
-    assert.equal((await admin.call("GET", `/sessions/${id}`)).status, 200);
+    assert.equal(denied.status, 404, "someone else's session does not exist for them");
+    assert.equal((await reader.close(id)).status, 404);
+    assert.equal((await admin.exec(id, "true")).status, 403, "an administrator never types into someone else's session");
+    assert.equal((await admin.call("GET", `/sessions/${id}`)).status, 200, "but sees that it exists");
   });
 
   it("stops a person's sessions from committing the moment their write grant is removed", async () => {

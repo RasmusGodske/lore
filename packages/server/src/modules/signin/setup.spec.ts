@@ -27,10 +27,17 @@ describe("first-start setup", () => {
     assert.equal(s.valid(undefined), false);
   });
 
-  it("refuses wrong codes and locks after five", () => {
+  it("(21) locks an address out after five wrong codes, and only that address: nobody can lock first start out for everyone", () => {
     const s = new SetupService(fakeUsers(0)); s.onModuleInit();
-    for (let i = 0; i < 5; i++) assert.throws(() => s.verify("AAAAAAAA"), says(401));
-    assert.throws(() => s.verify(codeOf(s)), says(429)); // even the right one, for a minute
+    for (let i = 0; i < 5; i++) assert.throws(() => s.verify("AAAAAAAA", "198.51.100.1"), says(401));
+    assert.throws(() => s.verify(codeOf(s), "198.51.100.1"), says(429)); // the guesser waits, even with the right code
+    assert.ok(s.verify(codeOf(s), "198.51.100.2"), "someone else, with the right code, gets in");
+  });
+
+  it("(21) raises an alarm for everyone together at thirty wrong codes a minute, from however many addresses", () => {
+    const s = new SetupService(fakeUsers(0)); s.onModuleInit();
+    for (let i = 0; i < 30; i++) assert.throws(() => s.verify("AAAAAAAA", `203.0.113.${i}`), says(401));
+    assert.throws(() => s.verify("AAAAAAAA", "203.0.113.200"), says(429));
   });
 
   it("stops working when setup is finished", () => {

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { ZodResponse } from "nestjs-zod";
 import { AdminGuard, CurrentPrincipal, UsersService } from "../auth";
 import type { Principal } from "../auth";
-import { badRequest } from "../api";
+import { AppAllowed, badRequest } from "../api";
 import { AccessService } from "./access.service";
 import { KnowledgeBasesService, KnowledgeBaseRow, GrantLevel } from "./knowledge-bases.service";
 import { CreateKnowledgeBaseDto, DeleteKnowledgeBaseQueryDto, GrantDto, KnowledgeBaseDto, SetGrantDto, UpdateKnowledgeBaseDto } from "./dto";
@@ -19,11 +19,13 @@ export class KnowledgeBasesController {
   constructor(private readonly kbs: KnowledgeBasesService, private readonly access: AccessService, private readonly users: UsersService) {}
 
   @Get()
+  @AppAllowed()
   @ApiOperation({ summary: "The knowledge bases the caller can reach, with their grant. An administrator also sees the others, with a null grant" })
   @ZodResponse({ status: 200, type: [KnowledgeBaseDto] })
   list(@CurrentPrincipal() p: Principal) { return this.access.reachable(p.user).map((kb) => toDto(kb, kb.grant)); }
 
   @Get(":slug")
+  @AppAllowed()
   @ZodResponse({ status: 200, type: KnowledgeBaseDto })
   show(@CurrentPrincipal() p: Principal, @Param("slug") slug: string) {
     const kb = this.kbs.require(slug);

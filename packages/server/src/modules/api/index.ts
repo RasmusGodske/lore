@@ -3,4 +3,5 @@ export { TransportError, connectionError, authError, forbidden, sessionNotFound,
 export type { TransportCode } from "./errors";
 export { zodDto } from "./zod-dto";
 export { buildOpenApiDocument } from "./openapi-document";
-export { Public, IS_PUBLIC } from "./public.decorator";
+export { Public, IS_PUBLIC, AppAllowed, IS_APP_ALLOWED } from "./public.decorator";
+export { RateLimiter, tooMany } from "./rate-limiter";

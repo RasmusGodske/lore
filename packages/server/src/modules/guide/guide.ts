@@ -48,10 +48,10 @@ and git history keeps everything. lore never judges content.
 If someone else changed the same lines in the meantime, your commit cannot be merged. Nothing
 is lost and main is not touched: the commit is kept on a side branch, unmerged/<session>, the
 closed session says so, and the person and the administrators are told. To fix it, open a new
-session on that knowledge base with branch set to unmerged/<session>. /workspace then holds
-your commit; merge the current main into it with git (git merge origin/main, resolve the conflict
-markers in the files), leave the files as they should be, and close the session. When that
-lands, the side branch is removed.
+session on that knowledge base with branch set to unmerged/<session>. lore prepares /workspace
+for you: your commit with the current main already merged into it. Where the two disagree, the
+files carry conflict markers (<<<<<<< ======= >>>>>>>): read both sides, leave the files as they
+should be, and close the session. You do not run git merge. When that lands, the side branch is removed.
 
 An app acts only as its person, and lore checks the person's access on every call. If the
 person's access is removed, what a session has changed is discarded when it ends.
@@ -81,6 +81,6 @@ with the shell (heredocs, \`tee\`); for something large, split it into several c
 
 Every command, its exit code, and its output are recorded per session, together with who ran
 it and from where, and so is the commit it ended in. A person sees their own sessions;
-administrators see all of them. Only a session's owner or an administrator can run commands in it
-or close it.
+administrators see all of them. Only a session's owner can run commands in it; an administrator can
+end it, and can read what it printed only with access to that knowledge base of their own.
 `;

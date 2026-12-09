@@ -76,9 +76,10 @@ export class BackupsService implements OnModuleInit {
       const manifest = await createArchive({ db: this.db.conn, dataDir: this.config.dataDir, slugs: this.kbs.list().map((k) => k.slug), version: this.config.env.LORE_VERSION, out: file });
       const bytes = fs.statSync(file).size;
       const c = clientFor(s);
-      const lock = await readLock(c, s.bucket).catch(() => null);
+      // Never upload without knowing the lock: a backup written without its retention is one the bucket would let anyone delete.
+      const lock = await readLock(c, s.bucket).catch((e) => { throw new Error(`could not read the bucket's object lock, so nothing was uploaded: ${e instanceof Error ? e.message : String(e)}`); });
       const key = `${s.prefix}lore-backup-${manifest.created_at.replace(/[:.]/g, "-")}.tar.gz`;
-      await putFile(c, s, key, file, lock?.enabled ? { retainUntil: new Date(Date.now() + keepDays * 86_400_000) } : undefined);
+      await putFile(c, s, key, file, lock.enabled ? { retainUntil: new Date(Date.now() + keepDays * 86_400_000) } : undefined);
       this.activity.record({ kind: "backup", detail: JSON.stringify({ key, bytes, knowledge_bases: manifest.knowledge_bases.length }) });
       this.log.log(`backup ${key} (${bytes} bytes)`);
       await this.prune(s, keepDays).catch((e) => this.log.warn(`pruning old backups failed: ${String(e)}`));

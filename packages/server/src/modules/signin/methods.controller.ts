@@ -20,7 +20,7 @@ export class MethodsController {
   private dto(m: Method, base: string): MethodDto {
     return {
       id: m.id, kind: m.kind, name: m.name, issuer: m.issuer, client_id: m.client_id, internal_address: m.internal_address ?? null,
-      enabled: m.enabled, from_env: m.from_env, client_secret_set: !!m.client_secret, needs_reentry: m.needs_reentry,
+      enabled: m.enabled, trust_unverified_email: m.trust_unverified_email, from_env: m.from_env, client_secret_set: !!m.client_secret, needs_reentry: m.needs_reentry,
       last_success_at: this.activity.lastOk("sign-in", m.id)?.ts ?? null, redirect_uri: `${base}/auth/callback`,
     };
   }
@@ -44,6 +44,10 @@ export class MethodsController {
 
   @Delete(":id")
   remove(@Param("id") id: string) { this.methods.remove(id); return { removed: id }; }
+
+  @Post("identities/:userId/reset")
+  @ApiOperation({ summary: "Forget the provider ids remembered for a person, so their next sign-in is trusted afresh (use when they really moved to another account at the provider)" })
+  resetIdentity(@Param("userId") userId: string) { this.methods.forgetIdentities(userId); return { reset: userId }; }
 
   @Post("check")
   @ApiOperation({ summary: "Read a provider's discovery document: does it answer, and are its sign-in and key addresses there" })

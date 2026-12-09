@@ -12,6 +12,7 @@ export class PendingRequests {
   add(r: Omit<PendingRequest, "id" | "expires">): PendingRequest {
     const t = Date.now();
     for (const [k, v] of this.map) if (v.expires < t) this.map.delete(k);
+    if (this.map.size >= 5_000) this.map.delete(this.map.keys().next().value!);
     const p = { ...r, id: randomUrlSafe(24), expires: t + 10 * 60_000 };
     this.map.set(p.id, p);
     return p;

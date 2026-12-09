@@ -83,6 +83,13 @@ describe("backups", { skip: stack ? false : skipReason }, async () => {
     assert.ok(r.message.length > 0);
   });
 
+  it("(19) does not upload a backup when the bucket's lock cannot be read, and records the failure", async () => {
+    useBucket("no-such-bucket");
+    await assert.rejects(backups.runNow(), /could not read the bucket's object lock, so nothing was uploaded/);
+    assert.ok((await backups.status()).last_failure);
+    useBucket("plain");
+  });
+
   it("takes a backup into a locked bucket with a retention, and lock-protected backups cannot be pruned", async () => {
     useBucket("locked");
     const b = await backups.runNow();

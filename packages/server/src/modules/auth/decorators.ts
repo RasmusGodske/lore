@@ -6,8 +6,12 @@ export const CurrentPrincipal = createParamDecorator((_data: unknown, ctx: Execu
   return ctx.switchToHttp().getRequest().principal;
 });
 
-export const clientIp = (req: { ip?: string; headers: Record<string, unknown> }): string => {
-  const fwd = req.headers["x-forwarded-for"];
-  if (typeof fwd === "string" && fwd.length) return fwd.split(",")[0].trim();
-  return req.ip ?? "";
-};
+/**
+ * The client's address as the server's own network settings see it: the connecting peer, or, when that peer is a proxy we are told to
+ * trust (`LORE_TRUST_PROXY`, by default private addresses), the address that proxy saw. Never a header taken at its word.
+ */
+/** The session cookie's name: with the `__Host-` prefix (which the browser holds to Secure, Path=/ and no Domain) whenever the server is reached over https. */
+export const sessionCookieName = (secure: boolean) => (secure ? "__Host-lore_session" : "lore_session");
+export const readSessionCookie = (header: string | undefined) => /(?:^|;\s*)(?:__Host-)?lore_session=([^;]+)/.exec(header ?? "")?.[1];
+
+export const clientIp = (req: { ip?: string }): string => req.ip ?? "";

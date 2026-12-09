@@ -6,7 +6,7 @@ export type { TokenRow } from "./tokens.service";
 export { UsersService } from "./users.service";
 export type { UserRow } from "./users.service";
 export { AdminGuard } from "./admin.guard";
-export { CurrentPrincipal, clientIp } from "./decorators";
+export { CurrentPrincipal, clientIp, sessionCookieName, readSessionCookie } from "./decorators";
 export { shortId, newSecret, hashSecret } from "./ids";
 export { WebSessionsService } from "./web-sessions.service";
 export { AppsService } from "./apps.service";

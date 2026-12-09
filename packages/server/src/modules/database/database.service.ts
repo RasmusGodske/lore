@@ -38,6 +38,13 @@ CREATE TABLE IF NOT EXISTS sessions (
   closed_at TEXT,
   close_reason TEXT
 );
+CREATE TABLE IF NOT EXISTS identities (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  first_seen TEXT NOT NULL,
+  PRIMARY KEY (user_id, issuer)
+);
 CREATE TABLE IF NOT EXISTS gateways (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -213,6 +220,8 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 /** Column -> DDL, per table. Add here when a column is added to SCHEMA after first release. Runs before indexes. */
 export const MIGRATION_COLUMNS: Record<string, Record<string, string>> = {
   users: { email: "TEXT", disabled_at: "TEXT", kind: "TEXT NOT NULL DEFAULT 'person'" },
+  gateways: { trust_unverified_email: "INTEGER NOT NULL DEFAULT 0" },
+  auth_methods: { trust_unverified_email: "INTEGER NOT NULL DEFAULT 0" },
   sessions: {
     created_ip: "TEXT", read_only: "INTEGER NOT NULL DEFAULT 0",
     kb_id: "TEXT", changes: "TEXT NOT NULL DEFAULT 'open'", commit_sha: "TEXT",

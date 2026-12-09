@@ -55,6 +55,13 @@ describe("first start", { skip: stack ? false : skipReason }, async () => {
     assert.equal(r.status, 403);
   });
 
+  it("(21) locks a guesser out for the minute without locking first start out for everyone", async () => {
+    const as = (ip: string, code: string) => fetch(`${url}/setup/code`, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify({ code }) });
+    for (let i = 0; i < 5; i++) assert.equal((await as("198.51.100.77", "AAAA-AAAA")).status, 401);
+    assert.equal((await as("198.51.100.77", code)).status, 429, "the guesser waits, even with the right code");
+    assert.equal((await as("198.51.100.78", code)).status, 200, "someone else gets in");
+  });
+
   it("saves nothing when the provider confirms someone other than the address typed", async () => {
     const ok = await post("/setup/code", { code: code.toLowerCase() });
     assert.equal(ok.status, 200);

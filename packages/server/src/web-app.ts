@@ -25,3 +25,10 @@ export function serveWebApp(app: NestExpressApplication, dir: string): void {
     res.type("html").send(html);
   });
 }
+
+/** Which peers may tell us a client's address: `LORE_TRUST_PROXY` (an address list for Express), `none` for nobody; by default private addresses (a proxy on the same host or network). */
+export function trustProxySetting(v: string | undefined): boolean | string {
+  const t = v?.trim();
+  if (!t) return "loopback, linklocal, uniquelocal";
+  return ["none", "off", "false"].includes(t.toLowerCase()) ? false : t;
+}

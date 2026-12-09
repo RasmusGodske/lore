@@ -6,13 +6,14 @@ import { SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module";
 import { ConfigService } from "./modules/config";
 import { buildOpenApiDocument } from "./modules/api";
-import { serveWebApp } from "./web-app";
+import { serveWebApp, trustProxySetting } from "./web-app";
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: true, rawBody: false });
-  app.set("trust proxy", true);
+  // The address of a client is the connecting peer, or what a proxy we trust says it saw: never a header from anyone. Private addresses by default (a proxy on the same host or network).
+  app.set("trust proxy", trustProxySetting(process.env.LORE_TRUST_PROXY));
   app.disable("x-powered-by");
-  app.use((_req: unknown, res: { setHeader(k: string, v: string): void }, next: () => void) => { res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "same-origin"); next(); });
+  app.use((_req: { protocol: string }, res: { setHeader(k: string, v: string): void }, next: () => void) => { res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "same-origin"); res.setHeader("Cache-Control", "no-store"); if (_req.protocol === "https") res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains"); next(); });
   app.enableShutdownHooks();
 
   serveWebApp(app, app.get(ConfigService).env.LORE_WEB_DIR);

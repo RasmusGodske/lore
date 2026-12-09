@@ -95,8 +95,11 @@ administrator sets and removes them (`PUT` and `DELETE /knowledge-bases/{slug}/g
 
 **Sessions** are visible to their owner (the user behind the token that created them) and to
 administrators, and to nobody else; the same holds for a session's audit log. Running commands
-in a session or closing it is allowed only for its owner or an administrator; anyone else gets
-"not found" for show and log, and 403 for exec and close. Fixing someone else's side branch
+in a session is allowed only for its **owner** (an administrator never types into someone else's session, which would
+act as them); closing it is allowed for its owner or an administrator; anyone else gets "not found" for show and log, and 403 for
+exec and close. What a session printed (`/sessions/<id>/log`, an event's output) is the knowledge base's content, so an administrator
+can read it only with a grant on that knowledge base of their own. Every command re-checks the owner's access: when
+the grant goes or the knowledge base is archived, the session ends at the next command (its work is discarded, as at close). Fixing someone else's side branch
 (`03-git-model.md`) is allowed for the owner of the session it came from, or an administrator,
 and needs write access. Managing users, and other people's tokens, is admin-only.
 

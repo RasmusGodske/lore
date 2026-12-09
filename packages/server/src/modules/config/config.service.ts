@@ -22,6 +22,8 @@ export const EnvSchema = z.object({
   LORE_EXEC_OUTPUT_CAP_BYTES: num(1024 * 1024),
   LORE_AUDIT_HEAD_BYTES: num(64 * 1024),
   LORE_SEED_DIR: z.string().default("/app/seed"),
+  /** The most a session may leave in its workspace for one commit. */
+  LORE_MAX_COMMIT_MB: num(200),
   /** Names this server among others sharing one Docker daemon, so each only ever removes its own sandboxes. Defaults to a name made from the data directory. */
   LORE_INSTANCE: z.preprocess(blankToUndefined, z.string().regex(/^[a-z0-9-]{1,40}$/).optional()),
   /** The built web UI (packages/web/dist). Served on the same origin as the API; absent means API only. */

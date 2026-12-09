@@ -6,6 +6,8 @@ services:
       LORE_SIGNIN_METHODS: ${LORE_SIGNIN_METHODS_DEV}
       # one setting set in the environment, so the pages show a locked value (and the tests can look at one)
       LORE_SESSIONS_IDLE_MINUTES: "30"
+      # every rate limit x10, so the many sign-ins and registrations of a test run do not trip them; the tests that exercise a limit allow for it
+      LORE_RATE_LIMIT_SCALE: "10"
     networks: [default, dev]
 networks:
   dev:

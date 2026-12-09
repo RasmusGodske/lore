@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { DatabaseService, now } from "../database";
 
-export type SessionState = "created" | "active" | "closed" | "expired" | "failed";
+export type SessionState = "created" | "active" | "closing" | "closed" | "expired" | "failed";
 /** What closing did: open while it runs, then committed, nothing to commit, kept on a side branch, fixed later, or failed. */
 export type SessionChanges = "open" | "committed" | "none" | "unmerged" | "fixed" | "failed";
 
@@ -86,7 +86,7 @@ export class SessionsRepository {
   }
 
   liveRows(): SessionRow[] {
-    return this.db.conn.prepare("SELECT * FROM sessions WHERE state IN ('active','created')").all() as unknown as SessionRow[];
+    return this.db.conn.prepare("SELECT * FROM sessions WHERE state IN ('active','created','closing')").all() as unknown as SessionRow[];
   }
 
   idleSince(cutoffIso: string): SessionRow[] {
@@ -101,6 +101,11 @@ export class SessionsRepository {
     const cols = Object.keys(extra) as (keyof typeof extra)[];
     const sets = ["state = ?", ...cols.map((c) => `${c} = ?`)].join(", ");
     this.db.conn.prepare(`UPDATE sessions SET ${sets} WHERE id = ?`).run(state, ...cols.map((c) => extra[c] ?? null), id);
+  }
+
+  /** Take a session for ending, once: false if someone else already has (the close call and the idle reaper can meet). */
+  claim(id: string, from: SessionState[]): boolean {
+    return this.db.conn.prepare(`UPDATE sessions SET state = 'closing' WHERE id = ? AND state IN (${from.map(() => "?").join(",")})`).run(id, ...from).changes > 0;
   }
 
   touch(id: string): void {

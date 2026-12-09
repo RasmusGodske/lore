@@ -13,6 +13,7 @@ import path from "node:path";
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "lore-landing-"));
 process.env.LORE_DATA_DIR = data;
 process.env.LORE_SEED_DIR = path.join(data, "no-seed");
+process.env.LORE_MAX_COMMIT_MB = "2";
 
 const run = (args: string[], cwd?: string) => execFileSync("git", ["-c", "safe.directory=*", ...args], { cwd, encoding: "utf8" }).trim();
 
@@ -80,6 +81,29 @@ describe("commitAndLand", async () => {
     assert.equal(fs.existsSync(marker), false);
     assert.equal(show("main", "hostile.md"), "x");
     assert.throws(() => show("main", ".git/config"));
+  });
+
+  it("(8) leaves a nested repository and a symbolic link that escapes out of the commit, and keeps a harmless relative link", async () => {
+    const s = await open("s9");
+    fs.mkdirSync(path.join(s.workspace, "probe"));
+    fs.writeFileSync(path.join(s.workspace, "probe", ".git"), `gitdir: ${bare}\n`);
+    fs.symlinkSync("/etc/passwd", path.join(s.workspace, "abs-link.md"));
+    fs.symlinkSync("../../outside", path.join(s.workspace, "up-link.md"));
+    fs.writeFileSync(path.join(s.workspace, "real.md"), "real\n");
+    fs.symlinkSync("real.md", path.join(s.workspace, "ok-link.md"));
+    assert.equal((await land(s)).kind, "landed");
+    const files = run(["--git-dir", bare, "ls-tree", "-r", "main"]).split("\n").map((l) => l.split("\t")[1]);
+    assert.ok(files.includes("real.md") && files.includes("ok-link.md"));
+    for (const bad of ["probe", "abs-link.md", "up-link.md"]) assert.ok(!files.includes(bad), bad);
+    assert.ok(!run(["--git-dir", bare, "ls-tree", "-r", "main"]).includes("160000"), "no gitlink");
+  });
+
+  it("(16) refuses to commit more than the limit, and leaves main alone", async () => {
+    const s = await open("s10");
+    fs.writeFileSync(path.join(s.workspace, "huge.bin"), Buffer.alloc(3 * 1024 * 1024));
+    const before = main();
+    await assert.rejects(land(s), /larger than the limit/);
+    assert.equal(main(), before);
   });
 
   it("records a deletion", async () => {
