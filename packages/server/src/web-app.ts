@@ -20,6 +20,8 @@ export function serveWebApp(app: NestExpressApplication, dir: string): void {
     // /setup/status and /setup/code are API; /setup itself is the page.
     if (/^\/setup\/./.test(req.path)) return next();
     res.setHeader("Cache-Control", "no-store");
+    // The app loads only its own scripts and styles; nothing may frame it; a document's own HTML never runs (see the markdown renderer).
+    res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     res.type("html").send(html);
   });
 }

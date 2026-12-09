@@ -12,6 +12,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: true, rawBody: false });
   app.set("trust proxy", true);
   app.disable("x-powered-by");
+  app.use((_req: unknown, res: { setHeader(k: string, v: string): void }, next: () => void) => { res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "same-origin"); next(); });
   app.enableShutdownHooks();
 
   serveWebApp(app, app.get(ConfigService).env.LORE_WEB_DIR);

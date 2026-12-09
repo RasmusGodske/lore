@@ -12,6 +12,8 @@ export type Purpose = "signin" | "test" | "setup";
 interface Attempt {
   methodId: string; purpose: Purpose; verifier: string; nonce: string; redirectUri: string; returnTo: string;
   expectEmail?: string; expires: number;
+  /** Held by the browser that started this sign-in, so a code someone else obtained cannot be fed to another person's browser. */
+  binding: string;
 }
 
 export type Outcome =
@@ -47,20 +49,21 @@ export class SigninService {
     return `${proto}://${host}`;
   }
 
-  async begin(a: { method: Method; purpose: Purpose; baseUrl: string; returnTo: string; expectEmail?: string }): Promise<string> {
+  async begin(a: { method: Method; purpose: Purpose; baseUrl: string; returnTo: string; expectEmail?: string }): Promise<{ url: string; binding: string }> {
     const doc = await discover(a.method).catch((e) => { throw badRequest(`${a.method.name}: ${e.message}`); });
     const state = randomUrlSafe(24); const nonce = randomUrlSafe(24); const verifier = randomUrlSafe(48);
     const redirectUri = `${a.baseUrl}/auth/callback`;
     this.sweep();
-    this.attempts.set(state, { methodId: a.method.id, purpose: a.purpose, verifier, nonce, redirectUri, returnTo: a.returnTo, expectEmail: a.expectEmail, expires: Date.now() + 10 * 60_000 });
-    return authorizationUrl(doc, a.method, { redirectUri, state, nonce, verifier, loginHint: a.expectEmail });
+    const binding = randomUrlSafe(16);
+    this.attempts.set(state, { binding, methodId: a.method.id, purpose: a.purpose, verifier, nonce, redirectUri, returnTo: a.returnTo, expectEmail: a.expectEmail, expires: Date.now() + 10 * 60_000 });
+    return { url: authorizationUrl(doc, a.method, { redirectUri, state, nonce, verifier, loginHint: a.expectEmail }), binding };
   }
 
-  async finish(q: { code?: string; state?: string; error?: string }, ip: string): Promise<Outcome> {
+  async finish(q: { code?: string; state?: string; error?: string }, ip: string, binding: string | undefined): Promise<Outcome> {
     this.sweep();
     const at = q.state ? this.attempts.get(q.state) : undefined;
     if (q.state) this.attempts.delete(q.state); // one use
-    if (!at) return { kind: "failed", message: "this sign-in has expired or was not started here; try again" };
+    if (!at || !binding || at.binding !== binding) return { kind: "failed", message: "this sign-in has expired or was not started in this browser; try again" };
     const method = this.methods.get(at.methodId);
     if (!method) return { kind: "failed", message: "that sign-in method no longer exists" };
     if (q.error || !q.code) return { kind: "failed", message: `${method.name} did not sign you in (${q.error ?? "no code"})` };

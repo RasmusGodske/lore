@@ -19,7 +19,7 @@ export async function dexAvailable(url: string): Promise<boolean> {
   try { const r = await fetch(`${url}/auth/methods`); return ((await r.json()) as unknown[]).length > 0; } catch { return false; }
 }
 
-export interface Landing { status: number; location: string; cookie: string | null }
+export interface Landing { status: number; location: string; cookie: string | null; binding: string }
 
 const cookiesFrom = (res: Response, jar: Map<string, string>) => {
   for (const c of res.headers.getSetCookie()) { const [kv] = c.split(";"); const i = kv.indexOf("="); jar.set(kv.slice(0, i), kv.slice(i + 1)); }
@@ -27,8 +27,9 @@ const cookiesFrom = (res: Response, jar: Map<string, string>) => {
 const header = (jar: Map<string, string>) => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
 
 /** Start at `startPath` on lore, sign in at the provider as `email`, and return what lore's callback answered. */
-export async function signInAs(lore: string, startPath: string, email: string, opts: { cookie?: string } = {}): Promise<Landing & { callbackUrl: string }> {
+export async function signInAs(lore: string, startPath: string, email: string, opts: { cookie?: string; withoutBinding?: boolean } = {}): Promise<Landing & { callbackUrl: string }> {
   const start = await fetch(lore + startPath, { redirect: "manual", headers: opts.cookie ? { cookie: `lore_session=${opts.cookie}` } : {} });
+  const binding = start.headers.getSetCookie().find((c) => c.startsWith("lore_login="))?.split(";")[0] ?? "";
   const toProvider = start.headers.get("location");
   if (start.status !== 302 || !toProvider) throw new Error(`start did not redirect: ${start.status} ${await start.text()}`);
   const jar = new Map<string, string>();
@@ -58,9 +59,9 @@ export async function signInAs(lore: string, startPath: string, email: string, o
     next = r.headers.get("location");
   }
   if (!next || !next.startsWith(lore)) throw new Error(`the provider did not send us back to lore: ${next}`);
-  const back = await fetch(next, { redirect: "manual" });
+  const back = await fetch(next, { redirect: "manual", headers: binding && !opts.withoutBinding ? { cookie: binding } : {} });
   const sc = back.headers.getSetCookie().find((c) => c.startsWith("lore_session="));
-  return { status: back.status, location: back.headers.get("location") ?? "", cookie: sc ? sc.split(";")[0].slice("lore_session=".length) : null, callbackUrl: next };
+  return { status: back.status, location: back.headers.get("location") ?? "", cookie: sc ? sc.split(";")[0].slice("lore_session=".length) : null, callbackUrl: next, binding };
 }
 
 /**
