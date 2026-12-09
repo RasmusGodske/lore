@@ -7,7 +7,7 @@ import { ActivityService } from "../activity";
 import { badRequest } from "../api";
 import { Method, MethodsService } from "./methods.service";
 import { SigninService } from "./signin.service";
-import { discover } from "./oidc";
+import { discover } from "../auth";
 import { CheckMethodDto, CheckResultDto, CreateMethodDto, MethodDto, UpdateMethodDto } from "./dto";
 
 @ApiTags("signing-in")

@@ -13,7 +13,7 @@ hash=$(docker run --rm httpd:2.4-alpine htpasswd -nbBC 10 x "$(cat "$pwfile")" |
 lore_urls=${DEV_LORE_URLS:-http://localhost:8480,http://localhost:8591}
 redirects=$(echo "$lore_urls" | tr ',' '\n' | sed 's|$|/auth/callback|; s|^|"|; s|$|"|' | paste -sd, -)
 users=""
-for u in admin ana ben chris maria; do
+for u in admin ana ben chris maria nobody; do
   dom=example.com; [ "$u" = maria ] && dom=gmail.com
   users+="  - { email: $u@$dom, hash: \"$hash\", username: $u, userID: dev-$u }"$'\n'
 done

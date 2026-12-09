@@ -9,13 +9,13 @@ import { clientIp } from "./decorators";
 export class BearerAuthGuard implements CanActivate {
   constructor(private readonly auth: AuthService, private readonly reflector: Reflector) {}
 
-  canActivate(ctx: ExecutionContext): boolean {
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [ctx.getHandler(), ctx.getClass()])) return true;
     const req = ctx.switchToHttp().getRequest();
     const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "");
     const header = this.auth.trustedHeader;
     const cookie = /(?:^|;\s*)lore_session=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
-    req.principal = this.auth.authenticate({
+    req.principal = await this.auth.authenticate({
       cookie,
       bearer: m?.[1],
       identity: header ? req.headers[header] : undefined,

@@ -28,7 +28,7 @@ describe("first start", { skip: stack ? false : skipReason }, async () => {
     server = spawn("node", [dist], {
       env: {
         PATH: process.env.PATH, NODE_OPTIONS: "--disable-warning=ExperimentalWarning",
-        LORE_DATA_DIR: data, LORE_PORT: String(PORT), LORE_SEED_DIR: "/nonexistent", LORE_SECRET_KEY: "test-key",
+        LORE_DATA_DIR: data, LORE_PORT: String(PORT), LORE_DOCKER_SOCKET: "/nonexistent.sock", /* never touch the other server's sandboxes */ LORE_SEED_DIR: "/nonexistent", LORE_SECRET_KEY: "test-key",
         LORE_SIGNIN_METHODS: JSON.stringify([{ id: "google", kind: "google", name: "Google", issuer: "http://localhost:5556/dex", client_id: "lore", client_secret: "lore-dev-client-secret" }]),
       },
     });

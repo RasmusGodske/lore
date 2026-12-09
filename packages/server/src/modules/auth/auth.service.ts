@@ -6,6 +6,7 @@ import { authError } from "../api";
 import { ConfigService } from "../config";
 import { WebSessionsService } from "./web-sessions.service";
 import { AppsService } from "./apps.service";
+import { GatewaysService, looksLikeJwt } from "./gateways.service";
 
 export interface Principal { user: UserRow; token: TokenRow; ip: string }
 
@@ -28,7 +29,7 @@ export class AuthService {
   readonly trustedHeader: string | null;
   private readonly isTrustedProxy: (addr: string) => boolean;
 
-  constructor(private readonly tokens: TokensService, private readonly users: UsersService, private readonly web: WebSessionsService, private readonly apps: AppsService, config: ConfigService) {
+  constructor(private readonly tokens: TokensService, private readonly users: UsersService, private readonly web: WebSessionsService, private readonly apps: AppsService, private readonly gateways: GatewaysService, config: ConfigService) {
     const { LORE_AUTH_TRUSTED_HEADER: header, LORE_AUTH_TRUSTED_PROXIES: proxies } = config.env;
     this.trustedHeader = header ? header.toLowerCase() : null;
     this.isTrustedProxy = header && proxies ? parseTrustedProxies(proxies) : () => false;
@@ -41,7 +42,7 @@ export class AuthService {
    * such as the proxy's own credential passed through, is ignored and the header decides.
    * Without the header, the bearer token decides.
    */
-  authenticate(c: Credentials): Principal {
+  async authenticate(c: Credentials): Promise<Principal> {
     if (this.trustedHeader && c.identity !== undefined) {
       if (!this.isTrustedProxy(c.peer)) throw authError(`the ${this.trustedHeader} header is only accepted from a trusted proxy, and this request came from ${c.peer || "an unknown address"}`);
       if (typeof c.identity !== "string") throw authError(`the ${this.trustedHeader} header was sent more than once`);
@@ -49,6 +50,16 @@ export class AuthService {
     }
     if (!c.bearer && c.cookie) return this.fromCookie(c.cookie, c.ip);
     return this.fromBearer(c.bearer, c.ip);
+  }
+
+  /** A caller's own token, passed on by a gateway: checked here, then the People list decides. */
+  private async fromGateway(token: string, ip: string): Promise<Principal> {
+    const v = await this.gateways.verify(token);
+    if (!v.ok) throw authError("this token was not accepted");
+    const user = this.users.byEmail(v.email);
+    if (!user || user.kind !== "person") throw authError("this token was not accepted");
+    if (user.disabled_at) throw authError("this account is disabled");
+    return { user, token: this.tokens.credential(user.id, v.gateway.name, `gateway-${v.gateway.id}`), ip };
   }
 
   /** A connected app, acting as the person who connected it: their current state decides, on every request. */
@@ -71,9 +82,10 @@ export class AuthService {
     return { user, token, ip };
   }
 
-  private fromBearer(bearer: string | undefined, ip: string): Principal {
+  private async fromBearer(bearer: string | undefined, ip: string): Promise<Principal> {
     if (!bearer) throw authError("missing bearer token");
     if (bearer.startsWith("lorea_")) return this.fromApp(bearer, ip);
+    if (looksLikeJwt(bearer)) return this.fromGateway(bearer, ip);
     const token = this.tokens.findLive(bearer);
     if (!token) throw authError("invalid or revoked token");
     const user = this.users.byId(token.user_id);
@@ -83,11 +95,12 @@ export class AuthService {
     return { user, token, ip };
   }
 
-  /** The user the proxy names, created on first sight, acting through their proxy credential. */
+  /** The person the proxy names, who must already be on the list, acting through their proxy credential. */
   private fromIdentity(identity: string, ip: string): Principal {
     const name = identity.trim().toLowerCase();
-    if (!UsersService.validName(name)) throw authError(`the ${this.trustedHeader} header names '${name}', which is not a valid user name`);
-    const user = this.users.byName(name) ?? this.users.create(name, false);
+    if (!UsersService.validEmail(name)) throw authError(`the ${this.trustedHeader} header names '${name}', which is not an email address`);
+    const user = this.users.byEmail(name);
+    if (!user || user.kind !== "person") throw authError(`'${name}' is not on the list of people`);
     if (user.disabled_at) throw authError("this account is disabled");
     const token = this.tokens.proxyCredential(user.id);
     if (token.revoked_at) throw authError(`proxy sign-in for '${name}' was revoked`);

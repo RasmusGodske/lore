@@ -11,3 +11,6 @@ export { shortId, newSecret, hashSecret } from "./ids";
 export { WebSessionsService } from "./web-sessions.service";
 export { AppsService } from "./apps.service";
 export type { AppGrant, AppClient } from "./apps.service";
+export { discover, reach } from "./discovery";
+export type { Discovery, ProviderConfig } from "./discovery";
+export { GatewaysService } from "./gateways.service";

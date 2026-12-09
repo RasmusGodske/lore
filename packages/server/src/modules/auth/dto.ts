@@ -56,3 +56,25 @@ export class MeDto extends zodDto(z.object({
   admin: z.boolean(),
   token: z.string().describe("Label of the token in use"),
 })) {}
+
+export class GatewayDto extends zodDto(z.object({
+  id: z.string(), name: z.string(), issuer: z.string(), audience: z.string(), email_claim: z.string(),
+  internal_address: z.string().nullable(), enabled: z.boolean(), created_at: z.string(),
+})) {}
+
+export class CreateGatewayDto extends zodDto(z.object({
+  name: z.string().min(1).max(60).describe("What this gateway is called, e.g. the company's MCP gateway"),
+  issuer: z.string().url().describe("The address of the identity provider whose tokens the gateway passes on"),
+  audience: z.string().min(1).max(300).describe("The audience (client id) those tokens are issued for"),
+  email_claim: z.string().min(1).max(60).default("email").describe("Which token field holds the person's email"),
+  internal_address: z.string().url().optional().describe("Where this server reaches the issuer, if that differs from the issuer address"),
+  enabled: z.boolean().default(true),
+})) {}
+
+export class UpdateGatewayDto extends zodDto(z.object({
+  name: z.string().min(1).max(60).optional(), issuer: z.string().url().optional(), audience: z.string().min(1).max(300).optional(),
+  email_claim: z.string().min(1).max(60).optional(), internal_address: z.string().url().nullable().optional(), enabled: z.boolean().optional(),
+})) {}
+
+export class CheckIssuerDto extends zodDto(z.object({ issuer: z.string().url(), internal_address: z.string().url().optional() })) {}
+export class CheckIssuerResultDto extends zodDto(z.object({ ok: z.boolean(), message: z.string() })) {}
