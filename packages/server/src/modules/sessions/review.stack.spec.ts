@@ -166,3 +166,22 @@ describe("review: sessions", { skip: stack ? false : skipReason }, () => {
     assert.equal(last, 429);
   });
 });
+
+describe("review: what a server failure tells the caller (L1)", { skip: stack ? false : skipReason }, () => {
+  it("a broken repository answers with a fixed message and a reference, never paths or git's own words, over HTTP and MCP; the detail is in the log", async () => {
+    const slug = await freshKb(stack!);
+    const u = await freshUser(stack!, { grants: { [slug]: "read" } });
+    execFileSync("docker", ["exec", "lore-server", "rm", "-rf", `/srv/lore/kb/${slug}.git`], { stdio: "ignore" });
+    const http = await u.api.call("POST", "/sessions", { knowledge_base: slug });
+    assert.equal(http.status >= 500, true, http.text);
+    assert.equal(http.json.error.code, 100);
+    const mcp = await fetch(`${stack!.url}/mcp`, { method: "POST", headers: { authorization: `Bearer ${u.api.token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "x-forwarded-for": u.api.ip }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lore_session_create", arguments: { knowledge_base: slug } } }) });
+    const both = `${http.text}\n${await mcp.text()}`;
+    for (const leak of ["/srv/lore", ".git", "fatal", "docker", "clone", "ENOENT", slug + ".git"]) assert.ok(!both.includes(leak), `the reply must not contain ${leak}: ${both.slice(0, 300)}`);
+    assert.match(both, /could not complete this; ask an administrator/);
+    const ref = /reference ([0-9a-f]{8})/.exec(http.text)?.[1];
+    assert.ok(ref, "a reference to look up");
+    const log = execFileSync("docker", ["logs", "--since", "2m", "lore-server"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    assert.ok(log.includes(`reference ${ref}`) && /does not exist|clone/.test(log.slice(log.indexOf(`reference ${ref}`) - 600, log.indexOf(`reference ${ref}`) + 600)), "the detail went to the log under the reference");
+  });
+});

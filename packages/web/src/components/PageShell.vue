@@ -22,6 +22,6 @@ defineProps<{ crumbs: { label: string; to?: string }[]; wide?: boolean; /** a qu
     <slot name="actions" />
   </header>
   <div class="min-h-[calc(100svh-3.5rem)] w-full" :class="muted ? 'bg-muted/70' : ''">
-    <div class="flex w-full flex-col gap-5 px-3 py-4 sm:px-4 md:px-6 md:py-6" :class="wide ? '' : 'max-w-6xl'"><slot /></div>
+    <div class="flex w-full flex-col gap-5 px-3 py-4 sm:px-4 md:px-6 md:py-6" :class="[wide ? '' : 'max-w-6xl', muted ? 'mx-auto' : '']"><slot /></div>
   </div>
 </template>
