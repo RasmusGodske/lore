@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { ZodResponse } from "nestjs-zod";
 import { UsersService, UserRow } from "./users.service";
 import { AdminGuard } from "./admin.guard";
-import { CreateMachineDto, CreateTokenDto, CreatedTokenDto, CreateUserDto, UpdateUserDto, UserDto } from "./dto";
+import { CreateMachineDto, CreateTokenDto, TokenDto, CreatedTokenDto, CreateUserDto, UpdateUserDto, UserDto } from "./dto";
 import { WebSessionsService } from "./web-sessions.service";
 import { ActivityService } from "../activity";
 import { TokensService } from "./tokens.service";
@@ -38,6 +38,14 @@ export class UsersController {
   @Post()
   @ZodResponse({ status: 201, type: UserDto, description: "Add a person by email (admin only). They can sign in once they are on the list; there is no automatic account creation" })
   create(@Body() body: CreateUserDto) { return this.dto(this.users.createPerson(body.email, body.admin)); }
+
+  @Get(":id/tokens")
+  @ApiOperation({ summary: "A user's tokens: label, when made, when last used, whether revoked (admin only). The token itself is never shown again" })
+  @ZodResponse({ status: 200, type: [TokenDto] })
+  tokensOf(@Param("id") id: string) {
+    if (!this.users.byId(id)) throw badRequest(`no user '${id}'`);
+    return this.tokens.listForUser(id).filter((t) => !t.token_hash.includes(":")).map((t) => ({ id: t.id, label: t.label, created_at: t.created_at, last_used_at: t.last_used_at, revoked_at: t.revoked_at }));
+  }
 
   @Post("machines")
   @ApiOperation({ summary: "Create a machine account with its first token (admin only). The token is shown once; lore keeps only a hash" })

@@ -212,23 +212,32 @@
         ]
       }
     },
-    "/admin/users/machines": {
-      "post": {
-        "operationId": "UsersController_createMachine",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateMachineDto"
-              }
+    "/admin/users/{id}/tokens": {
+      "get": {
+        "operationId": "UsersController_tokensOf",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
             }
           }
-        },
+        ],
         "responses": {
-          "201": {
-            "description": ""
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TokenDto_Output"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -236,13 +245,11 @@
             "bearer": []
           }
         ],
-        "summary": "Create a machine account with its first token (admin only). The token is shown once; lore keeps only a hash",
+        "summary": "A user's tokens: label, when made, when last used, whether revoked (admin only). The token itself is never shown again",
         "tags": [
           "users"
         ]
-      }
-    },
-    "/admin/users/{id}/tokens": {
+      },
       "post": {
         "operationId": "UsersController_mintToken",
         "parameters": [
@@ -283,6 +290,36 @@
           }
         ],
         "summary": "Mint a token for a user (admin only). How a new user gets their first token; afterwards they mint their own",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/admin/users/machines": {
+      "post": {
+        "operationId": "UsersController_createMachine",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMachineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a machine account with its first token (admin only). The token is shown once; lore keeps only a hash",
         "tags": [
           "users"
         ]
@@ -409,6 +446,33 @@
         ],
         "tags": [
           "tokens"
+        ]
+      }
+    },
+    "/admin/gateways/trusted-header": {
+      "get": {
+        "operationId": "GatewaysController_trustedHeader",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustedHeaderDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Whether the trusted identity header is on. It is for private networks, set only in the environment, and shown here read only",
+        "tags": [
+          "gateways"
         ]
       }
     },
@@ -2729,6 +2793,36 @@
           "email"
         ]
       },
+      "TokenDto_Output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "revoked_at": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "created_at",
+          "last_used_at",
+          "revoked_at"
+        ],
+        "additionalProperties": false
+      },
       "CreateMachineDto": {
         "type": "object",
         "properties": {
@@ -2853,36 +2947,6 @@
         ],
         "additionalProperties": false
       },
-      "TokenDto_Output": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "last_used_at": {
-            "type": "string",
-            "nullable": true
-          },
-          "revoked_at": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "created_at",
-          "last_used_at",
-          "revoked_at"
-        ],
-        "additionalProperties": false
-      },
       "RevokedDto_Output": {
         "type": "object",
         "properties": {
@@ -2892,6 +2956,39 @@
         },
         "required": [
           "revoked"
+        ],
+        "additionalProperties": false
+      },
+      "TrustedHeaderDto_Output": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "header": {
+            "type": "string",
+            "nullable": true
+          },
+          "proxies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The addresses allowed to set it"
+          },
+          "env_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The environment variables that control it; it cannot be changed in the UI"
+          }
+        },
+        "required": [
+          "enabled",
+          "header",
+          "proxies",
+          "env_names"
         ],
         "additionalProperties": false
       },

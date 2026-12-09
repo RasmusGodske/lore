@@ -10,7 +10,7 @@ pwfile=${DEV_PASSWORD_FILE:-$HOME/.lore-dev/demo-password}
 mkdir -p "$(dirname "$pwfile")" .generated
 [ -s "$pwfile" ] || { head -c 12 /dev/urandom | base64 | tr -d '/+=' > "$pwfile"; chmod 600 "$pwfile"; }
 hash=$(docker run --rm httpd:2.4-alpine htpasswd -nbBC 10 x "$(cat "$pwfile")" | cut -d: -f2 | sed 's/^\$2y/$2a/')
-lore_urls=${DEV_LORE_URLS:-http://localhost:8480,http://localhost:8591}
+lore_urls=${DEV_LORE_URLS:-http://localhost:8480,http://localhost:8591,http://localhost:5181,http://localhost:5182,http://localhost:5183,http://localhost:5184}
 redirects=$(echo "$lore_urls" | tr ',' '\n' | sed 's|$|/auth/callback|; s|^|"|; s|$|"|' | paste -sd, -)
 users=""
 for u in admin ana ben chris maria nobody; do
