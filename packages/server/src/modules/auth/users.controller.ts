@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { ZodResponse } from "nestjs-zod";
 import { UsersService, UserRow } from "./users.service";
 import { AdminGuard } from "./admin.guard";
-import { CreateMachineDto, CreateTokenDto, TokenDto, CreatedTokenDto, CreateUserDto, UpdateUserDto, UserDto } from "./dto";
+import { CreateMachineDto, CreateTokenDto, MachineCreatedDto, TokenDto, CreatedTokenDto, CreateUserDto, UpdateUserDto, UserDto } from "./dto";
 import { WebSessionsService } from "./web-sessions.service";
 import { ActivityService } from "../activity";
 import { TokensService } from "./tokens.service";
@@ -49,6 +49,7 @@ export class UsersController {
 
   @Post("machines")
   @ApiOperation({ summary: "Create a machine account with its first token (admin only). The token is shown once; lore keeps only a hash" })
+  @ZodResponse({ status: 201, type: MachineCreatedDto })
   createMachine(@Body() body: CreateMachineDto) {
     const user = this.users.createMachine(body.name);
     const { token, row } = this.tokens.create(user.id, body.label);

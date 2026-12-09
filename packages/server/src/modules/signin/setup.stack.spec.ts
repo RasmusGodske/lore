@@ -78,6 +78,18 @@ describe("first start", { skip: stack ? false : skipReason }, async () => {
     assert.equal(((await (await fetch(`${url}/setup/status`)).json()) as any).needed, false);
     assert.equal((await post("/setup/code", { code })).status, 404);
     assert.equal((await fetch(`${url}/auth/start/google?setup=1&email=x@example.com`, { redirect: "manual", headers: { cookie: setupCookie } })).status, 403);
+
+    // the only administrator cannot be removed, disabled or demoted: nobody could sign in to fix it
+    const mine = { cookie: `lore_session=${l.cookie}`, "content-type": "application/json", "x-lore-csrf": "1" };
+    const patch = (body: unknown) => fetch(`${url}/admin/users/${me.user_id}`, { method: "PATCH", headers: mine, body: JSON.stringify(body) });
+    for (const body of [{ disabled: true }, { admin: false }]) {
+      const r = await patch(body);
+      assert.equal(r.status, 400);
+      assert.match(((await r.json()) as any).error.message, /last administrator/);
+    }
+    const second = await fetch(`${url}/admin/users`, { method: "POST", headers: mine, body: JSON.stringify({ email: "ben@example.com", admin: true }) });
+    assert.equal(second.status, 201);
+    assert.equal((await patch({ admin: false })).status, 200, "with another administrator it is allowed");
   });
 });
 

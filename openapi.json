@@ -311,7 +311,14 @@
         },
         "responses": {
           "201": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineCreatedDto_Output"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1739,7 +1746,7 @@
     },
     "/admin/users/{userId}/apps": {
       "get": {
-        "operationId": "OauthController_appsOf",
+        "operationId": "OauthController_appsOfPerson",
         "parameters": [
           {
             "name": "userId",
@@ -2844,6 +2851,119 @@
           "name"
         ]
       },
+      "MachineCreatedDto_Output": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "email": {
+                "description": "A person's address; null for a machine account, or for a person migrated from an older version who still needs one",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "machine"
+                ]
+              },
+              "admin": {
+                "type": "boolean"
+              },
+              "disabled": {
+                "type": "boolean"
+              },
+              "needs_email": {
+                "type": "boolean",
+                "description": "A person without an address cannot sign in until an administrator adds one"
+              },
+              "last_sign_in_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_sign_in_method": {
+                "description": "The id of the sign-in method seen last",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "email",
+              "kind",
+              "admin",
+              "disabled",
+              "needs_email",
+              "last_sign_in_at",
+              "last_sign_in_method",
+              "created_at"
+            ],
+            "additionalProperties": false
+          },
+          "token": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "last_used_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "revoked_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "token": {
+                "type": "string",
+                "description": "The plaintext token. Shown once; lore keeps only a hash."
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "created_at",
+              "last_used_at",
+              "revoked_at",
+              "token"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "user",
+          "token"
+        ],
+        "additionalProperties": false
+      },
       "UpdateUserDto": {
         "type": "object",
         "properties": {
@@ -3785,13 +3905,22 @@
           "last_used_at": {
             "type": "string",
             "nullable": true
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "app",
+              "token"
+            ],
+            "description": "app: connected by signing in; token: issued by an earlier version of lore, still working until disconnected"
           }
         },
         "required": [
           "id",
           "name",
           "connected_at",
-          "last_used_at"
+          "last_used_at",
+          "kind"
         ],
         "additionalProperties": false
       },
@@ -4231,6 +4360,10 @@
           "user_id": {
             "type": "string"
           },
+          "user_email": {
+            "type": "string",
+            "description": "Who the session belongs to: their email, or the name of a machine account"
+          },
           "token_label": {
             "type": "string"
           },
@@ -4271,6 +4404,7 @@
           "branch",
           "user",
           "user_id",
+          "user_email",
           "token_label",
           "purpose",
           "read_only",
@@ -4353,6 +4487,10 @@
                 "user_id": {
                   "type": "string"
                 },
+                "user_email": {
+                  "type": "string",
+                  "description": "Who the session belongs to: their email, or the name of a machine account"
+                },
                 "token_label": {
                   "type": "string"
                 },
@@ -4388,10 +4526,6 @@
                     "string",
                     "null"
                   ]
-                },
-                "user_email": {
-                  "type": "string",
-                  "description": "Who the session belongs to"
                 }
               },
               "required": [
@@ -4405,6 +4539,7 @@
                 "branch",
                 "user",
                 "user_id",
+                "user_email",
                 "token_label",
                 "purpose",
                 "read_only",
@@ -4412,8 +4547,7 @@
                 "created_at",
                 "last_activity_at",
                 "closed_at",
-                "close_reason",
-                "user_email"
+                "close_reason"
               ],
               "additionalProperties": false
             }

@@ -637,7 +637,7 @@ export interface paths {
             cookie?: never;
         };
         /** A person's connected apps (admin) */
-        get: operations["OauthController_appsOf"];
+        get: operations["OauthController_appsOfPerson"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1002,6 +1002,33 @@ export interface components {
              */
             label: string;
         };
+        MachineCreatedDto_Output: {
+            user: {
+                id: string;
+                name: string;
+                /** @description A person's address; null for a machine account, or for a person migrated from an older version who still needs one */
+                email: string | null;
+                /** @enum {string} */
+                kind: "person" | "machine";
+                admin: boolean;
+                disabled: boolean;
+                /** @description A person without an address cannot sign in until an administrator adds one */
+                needs_email: boolean;
+                last_sign_in_at: string | null;
+                /** @description The id of the sign-in method seen last */
+                last_sign_in_method: string | null;
+                created_at: string;
+            };
+            token: {
+                id: string;
+                label: string;
+                created_at: string;
+                last_used_at: string | null;
+                revoked_at: string | null;
+                /** @description The plaintext token. Shown once; lore keeps only a hash. */
+                token: string;
+            };
+        };
         UpdateUserDto: {
             admin?: boolean;
             /** @description Disabling stops the person everywhere at once, apps included; their email stays in history */
@@ -1270,6 +1297,11 @@ export interface components {
             name: string;
             connected_at: string;
             last_used_at: string | null;
+            /**
+             * @description app: connected by signing in; token: issued by an earlier version of lore, still working until disconnected
+             * @enum {string}
+             */
+            kind: "app" | "token";
         };
         BackupStatusDto_Output: {
             configured: boolean;
@@ -1367,6 +1399,8 @@ export interface components {
             /** @description Name of the user who created the session */
             user: string;
             user_id: string;
+            /** @description Who the session belongs to: their email, or the name of a machine account */
+            user_email: string;
             token_label: string;
             purpose: string | null;
             read_only: boolean;
@@ -1400,6 +1434,8 @@ export interface components {
                 /** @description Name of the user who created the session */
                 user: string;
                 user_id: string;
+                /** @description Who the session belongs to: their email, or the name of a machine account */
+                user_email: string;
                 token_label: string;
                 purpose: string | null;
                 read_only: boolean;
@@ -1408,8 +1444,6 @@ export interface components {
                 last_activity_at: string;
                 closed_at: string | null;
                 close_reason: string | null;
-                /** @description Who the session belongs to */
-                user_email: string;
             }[];
             total: number;
         };
@@ -1674,7 +1708,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["MachineCreatedDto_Output"];
+                };
             };
         };
     };
@@ -2554,7 +2590,7 @@ export interface operations {
             };
         };
     };
-    OauthController_appsOf: {
+    OauthController_appsOfPerson: {
         parameters: {
             query?: never;
             header?: never;

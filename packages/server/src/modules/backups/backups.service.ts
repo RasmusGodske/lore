@@ -149,7 +149,7 @@ export class BackupsService implements OnModuleInit {
     const lastOk = ok ? { at: ok.ts, ...(JSON.parse(ok.detail ?? "{}") as { key: string; bytes: number }) } : null;
     const lastBad = bad ? { at: bad.ts, message: bad.detail ?? "" } : null;
     return {
-      configured: !!s, last_backup: lastOk,
+      configured: !!s, last_backup: s ? lastOk : null,
       last_failure: lastBad && (!ok || lastBad.at > ok.ts) ? lastBad : null,
       lock: s ? await this.lockStatus(s) : null,
       interval_hours: this.settings.get<number>("backups.interval_hours") ?? 1, keep_days: this.settings.get<number>("backups.keep_days") ?? 90,

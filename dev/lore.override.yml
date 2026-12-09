@@ -4,6 +4,8 @@ services:
   orchestrator:
     environment:
       LORE_SIGNIN_METHODS: ${LORE_SIGNIN_METHODS_DEV}
+      # one setting set in the environment, so the pages show a locked value (and the tests can look at one)
+      LORE_SESSIONS_IDLE_MINUTES: "30"
     networks: [default, dev]
 networks:
   dev:
