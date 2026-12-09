@@ -2,6 +2,7 @@ import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logge
 import type { Request, Response } from "express";
 import { ZodValidationException } from "nestjs-zod";
 import { TransportError } from "./errors";
+import { serverTrouble } from "./server-trouble";
 
 /** Every error leaves the server as `{ error: { code, message } }` with a transport code. */
 @Catch()
@@ -18,6 +19,7 @@ export class TransportExceptionFilter implements ExceptionFilter {
       if (exception.getStatus() === 401 && req.path.startsWith("/mcp")) {
         res.setHeader("WWW-Authenticate", `Bearer resource_metadata="${req.protocol}://${req.host}/.well-known/oauth-protected-resource"`);
       }
+      if (exception.code === 100) { res.status(exception.getStatus()).json({ error: { code: 100, message: serverTrouble(exception, this.log, `${req.method} ${req.path}`) } }); return; }
       res.status(exception.getStatus()).json(exception.getResponse());
       return;
     }
@@ -33,8 +35,6 @@ export class TransportExceptionFilter implements ExceptionFilter {
       res.status(status).json({ error: { code, message: exception.message } });
       return;
     }
-    const msg = exception instanceof Error ? exception.message : String(exception);
-    this.log.error(`unhandled: ${msg}`, exception instanceof Error ? exception.stack : undefined);
-    res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ error: { code: 100, message: `orchestrator error: ${msg}` } });
+    res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ error: { code: 100, message: serverTrouble(exception, this.log, "an unhandled error") } });
   }
 }

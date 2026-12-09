@@ -1,9 +1,9 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { SessionsService } from "../sessions";
 import { AccessService } from "../knowledge";
-import { TransportError } from "../api";
+import { TransportError, serverTrouble } from "../api";
 import type { Principal } from "../auth";
 import { GUIDE, OKF_SPEC } from "../guide";
 
@@ -18,8 +18,9 @@ Returns stdout, stderr and the exit code as the command produced them; a non-zer
 const CREATE_DESCRIPTION = `Create a session in one knowledge base: a fresh sandbox with a copy of its files. Name the knowledge base by slug (lore_knowledge_bases lists them). Call this once per task, then pass the returned session_id to lore_shell, and close it with lore_session_close when the task is done: that is when your changes are committed and become visible to others. A session idle for 30 minutes is closed for you, with the same result. A read-only grant gives a session that reads but never commits.`;
 
 const text = (s: string) => ({ content: [{ type: "text" as const, text: s }] });
+const mcpLog = new Logger("mcp");
 const errorResult = (e: unknown) => ({
-  ...text(e instanceof TransportError ? `lore: ${(e.getResponse() as { error?: { message?: string } }).error?.message ?? e.message} (transport error ${e.code})` : `lore: ${e instanceof Error ? e.message : String(e)}`),
+  ...text(e instanceof TransportError && e.code !== 100 ? `lore: ${(e.getResponse() as { error?: { message?: string } }).error?.message ?? e.message} (transport error ${e.code})` : `lore: ${serverTrouble(e, mcpLog, "an MCP tool call")} (transport error 100)`),
   isError: true,
 });
 

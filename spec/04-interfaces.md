@@ -435,12 +435,16 @@ What a deployment that is reachable from anywhere can rely on, each with a test.
   is answered (sign-in, OAuth metadata, consent): a request must not decide where people are sent. A public address must be `https`
   (plain `http` is for localhost only). Over https the session cookie is `__Host-lore_session` (`Secure`, `HttpOnly`, `SameSite=Lax`,
   `Path=/`), the server sends `Strict-Transport-Security`, and **every** response says `Cache-Control: no-store`.
-- **Rate limits and lock-outs**, per client address, in memory: sign-in start and callback 30 a minute; failed authentication (a wrong
-  machine token, app token, cookie or gateway token) 30 a minute, after which that address is refused even with a right token until it
-  has been quiet a minute; OAuth registration 10 an hour, authorize 60 and token/revoke 60 a minute; the setup code 5 wrong a minute per
-  address and 30 from everywhere together (so one client cannot keep first start from finishing). The answer is `429`.
-  `LORE_RATE_LIMIT_SCALE` multiplies all of them (a test stack sets it up). The maps behind sign-in attempts and consent requests are
-  capped (the oldest goes) so a flood cannot grow memory.
+- **Rate limits**, per client address (an IPv6 client counts as its whole /64), in memory: sign-in start and callback 30 a minute; OAuth
+  registration 10 an hour, authorize 60 and token/revoke 60 a minute; the setup code 5 wrong a minute per address and 30 from everywhere
+  together (so one client cannot keep first start from finishing); a person asking for session ids that are not theirs 30 a minute. The
+  answer is `429`. `LORE_RATE_LIMIT_SCALE` multiplies all of them (a test stack sets it up). The maps behind sign-in attempts, consent
+  requests and the limiter itself are capped (the oldest goes) so a flood cannot grow memory.
+- **Bad credentials are counted, not what protects them.** A request that presents a credential that is wrong (a machine token, app token,
+  cookie or gateway token) counts against its address, and past thirty a minute the *wrong* ones are answered `429` instead of `401`. A
+  right credential is never refused because of that count (an office or a gateway shares one address). So the count slows and records
+  noise and saves some work; it does **not** make guessing harder. What protects a token is its size (192 random bits) and that it is only
+  kept as a hash; the setup code, which is short, is the one secret that is guarded by a real lock-out (above).
 - **App registration** is open by design (that is how MCP clients connect), so it is contained: apps never approved by anyone are forgotten
   after a day; the consent screen says the app registered itself on a date, that lore did not verify who it is, and shows the **whole**
   address the code will be sent to; an administrator can turn registration off (`oauth.registration_enabled`).

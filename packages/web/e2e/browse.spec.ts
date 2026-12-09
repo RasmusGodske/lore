@@ -122,3 +122,26 @@ test("frames the document on a quiet page, an old version distinctly, at desktop
   expect(await frame.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toEqual(normalBorder);
   expect((await frameFacts()).overflow).toBe(false);
 });
+
+test("centres the document frame in the main area on a wide screen, an old version too", async ({ page }) => {
+  const frame = page.getByLabel("Document", { exact: true });
+  const gaps = () => frame.evaluate((el) => {
+    const main = el.closest("main")!.getBoundingClientRect(); const f = el.getBoundingClientRect();
+    return { left: f.left - main.left, right: main.right - f.right, width: f.width };
+  });
+  await page.setViewportSize({ width: 2460, height: 1100 });
+  await signIn(page, "ben@example.com", "Google", `/k/${slug}/file/customers/acme.md`);
+  await expect(frame.getByRole("article")).toBeVisible();
+  let g = await gaps();
+  expect(Math.abs(g.left - g.right)).toBeLessThan(2);
+  expect(g.left).toBeGreaterThan(200); // really a sheet in the middle, not stretched across
+  expect(g.width).toBeLessThanOrEqual(768);
+  await page.goto(`/k/${slug}/history/customers/acme.md`);
+  await page.locator("tbody tr").last().getByRole("link", { name: "Open this version" }).click();
+  await expect(frame.getByText("This is an old version, read only.")).toBeVisible();
+  g = await gaps();
+  expect(Math.abs(g.left - g.right)).toBeLessThan(2);
+  await page.setViewportSize({ width: 390, height: 780 });
+  g = await gaps();
+  expect(g.left).toBeLessThan(24); expect(Math.abs(g.left - g.right)).toBeLessThan(2); // and fills a phone
+});
