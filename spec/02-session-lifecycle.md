@@ -100,7 +100,7 @@ it (`03-git-model.md`), deletes the workspace, and marks the session closed with
 `close_reason = closed by caller`.
 
 **Idle timeout.** A reaper runs every `LORE_REAPER_INTERVAL_MINUTES` (default 1) and closes any
-session with no command activity for longer than `LORE_IDLE_TIMEOUT_MINUTES` (default **30**),
+session with no command activity for longer than the setting `sessions.idle_minutes` (`LORE_SESSIONS_IDLE_MINUTES`) (default **30**),
 the same way, with state `expired`. Unlike in the first design, an idle session's work is not
 thrown away: it is committed like any other. What the agent forgot to close still lands.
 

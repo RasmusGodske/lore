@@ -5,6 +5,7 @@ import { ConfigModule } from "./modules/config";
 import { DatabaseModule } from "./modules/database";
 import { AuthModule } from "./modules/auth";
 import { AuditModule } from "./modules/audit";
+import { SettingsModule } from "./modules/settings";
 import { KnowledgeModule } from "./modules/knowledge";
 import { SessionsModule } from "./modules/sessions";
 import { McpModule } from "./modules/mcp";
@@ -12,6 +13,6 @@ import { GuideModule } from "./modules/guide";
 import { AdminModule } from "./modules/admin";
 
 @Module({
-  imports: [ConfigModule, DatabaseModule, AuthModule, AuditModule, ApiModule, KnowledgeModule, ScheduleModule.forRoot(), SessionsModule, McpModule, GuideModule, AdminModule],
+  imports: [ConfigModule, DatabaseModule, SettingsModule, AuthModule, AuditModule, ApiModule, KnowledgeModule, ScheduleModule.forRoot(), SessionsModule, McpModule, GuideModule, AdminModule],
 })
 export class AppModule {}

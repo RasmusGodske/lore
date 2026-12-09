@@ -15,8 +15,6 @@ export const EnvSchema = z.object({
   LORE_SANDBOX_MEMORY_BYTES: num(1024 ** 3),
   LORE_SANDBOX_CPUS: num(1),
   LORE_SANDBOX_PIDS_LIMIT: num(256),
-  /** A session idle this long is closed, and its changes committed. */
-  LORE_IDLE_TIMEOUT_MINUTES: num(30),
   LORE_REAPER_INTERVAL_MINUTES: num(1),
   LORE_EXEC_DEFAULT_TIMEOUT_MS: num(60_000),
   LORE_EXEC_MAX_TIMEOUT_MS: num(600_000),
@@ -55,6 +53,5 @@ export class ConfigService {
   mainCheckoutPath(slug: string) { return path.join(this.dataDir, "checkouts", slug); }
   workspacePath(id: string) { return path.join(this.sessionsDir, id); }
   hostWorkspacePath(id: string) { return path.join(this.hostDataDir, "sessions", id); }
-  get idleTimeoutMs() { return this.env.LORE_IDLE_TIMEOUT_MINUTES * 60_000; }
   get reaperIntervalMs() { return this.env.LORE_REAPER_INTERVAL_MINUTES * 60_000; }
 }

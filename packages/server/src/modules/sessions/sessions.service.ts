@@ -9,6 +9,7 @@ import { shortId, UsersService } from "../auth";
 import { TransportError, badRequest, forbidden, sessionNotFound } from "../api";
 import type { Principal } from "../auth";
 import { AccessService, KnowledgeBasesService } from "../knowledge";
+import { SettingsService } from "../settings";
 import { now } from "../database";
 import type { SessionDto, ExecResultDto } from "./dto";
 
@@ -36,6 +37,7 @@ export class SessionsService {
     private readonly access: AccessService,
     private readonly kbs: KnowledgeBasesService,
     private readonly users: UsersService,
+    private readonly settings: SettingsService,
   ) {}
 
   touch(id: string): void { this.repo.touch(id); }
@@ -127,7 +129,7 @@ export class SessionsService {
 
   /** Sessions idle past the timeout are closed like any other: their changes are committed. */
   async reapIdle(): Promise<number> {
-    const cutoff = new Date(Date.now() - this.config.idleTimeoutMs).toISOString();
+    const cutoff = new Date(Date.now() - this.settings.get<number>("sessions.idle_minutes")! * 60_000).toISOString();
     const rows = this.repo.idleSince(cutoff);
     for (const s of rows) {
       try { await this.teardown(s, "expired", `idle since ${s.last_activity_at}`); }

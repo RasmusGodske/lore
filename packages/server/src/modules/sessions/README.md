@@ -7,7 +7,7 @@ means committing: the sandbox is stopped, one commit is built from the workspace
 person and landed (spec 03), and the session records what became of it in `changes` (`open`,
 `committed`, `none`, `unmerged`, `fixed`, `failed`). Owns the entry points (`SessionsController`)
 and the reaper (`ReaperService`: every `LORE_REAPER_INTERVAL_MINUTES`, closing sessions idle for
-`LORE_IDLE_TIMEOUT_MINUTES`).
+the setting `sessions.idle_minutes` (`LORE_SESSIONS_IDLE_MINUTES`)).
 
 Public surface: `SessionsModule`, `SessionsService` (create, get, getFor, list, exec, close,
 reapIdle, reconcile, touch) and the `SessionDto`/`ExecResultDto` shapes.

@@ -250,3 +250,22 @@ Transport failures are HTTP errors with a structured body: 401 and 403 for code 
 for 102, 504 for 103, 400 for 104, any other 5xx for 100. A command that ran and exited non-zero is
 HTTP **200** with `exit_code` set — the API call succeeded; the command inside it did not.
 Conflating those is the same mistake in a different shape.
+
+## Settings
+
+Every setting lore has (backups, session idle time, activity retention, allowed email domains,
+the public address) is listed once in the server's registry and can be read and saved by an
+administrator, in the web UI or at `GET`/`PUT /admin/settings`.
+
+- A value is, in order: the environment variable `LORE_<KEY>` (the key upper-cased, dots as
+  underscores: `backups.bucket` is `LORE_BACKUPS_BUCKET`), what an administrator saved, the
+  default. An environment value **wins and locks** the setting: it is shown as locked with the
+  variable's name, and saving it is refused.
+- A **secret** (the S3 secret key, later the client secrets of sign-in methods) is encrypted at rest
+  with AES-256-GCM, never returned by any route, never logged; a view only says whether one is
+  saved. A new value replaces it.
+- The encryption key is `LORE_SECRET_KEY` or, if unset, a random file `secret.key` that lore
+  creates in the data directory. **It is never part of a backup**: keep it, or `LORE_SECRET_KEY`,
+  somewhere else. A restore without it comes up with the saved secrets marked `needs_reentry`;
+  the server runs, and an administrator enters them again.
+- Saving is all or nothing; values are validated.
