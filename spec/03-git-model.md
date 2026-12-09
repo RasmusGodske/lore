@@ -50,7 +50,7 @@ run `git log`, `git diff`, `git blame` to read history. Anything it does to the 
 
 ## Closing: building the commit
 
-When a session closes (explicit close, or idle after `LORE_IDLE_TIMEOUT_MINUTES`, default 30;
+When a session closes (explicit close, or idle after the setting `sessions.idle_minutes` (`LORE_SESSIONS_IDLE_MINUTES`), default 30;
 see `02-session-lifecycle.md`) lore first stops and removes the sandbox, so nothing is writing,
 then builds the commit:
 
