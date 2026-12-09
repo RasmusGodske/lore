@@ -71,7 +71,7 @@ describe("upgrading a first-version server in place", { skip: stack ? false : sk
     assert.deepEqual(fs.readdirSync(path.join(repo, "hooks")), []);
     assert.doesNotMatch(fs.readFileSync(path.join(repo, "config"), "utf8"), /fsmonitor|hook/i);
     git(repo, "update-ref", "refs/heads/probe", fx.main); git(repo, "update-ref", "-d", "refs/heads/probe");
-    git(repo, "status", "--short", "--untracked-files=no").toString();
+    execFileSync("git", ["-c", "safe.directory=*", "--git-dir", repo, "--work-tree", root, "status", "--short", "--untracked-files=no"], { stdio: "ignore" }); // what fsmonitor would run on
     assert.equal(fs.existsSync(path.join(root, "pwned-hook")) || fs.existsSync(path.join(root, "pwned-config")), false);
   });
 

@@ -141,6 +141,7 @@ describe("connecting an app", { skip: stack ? false : skipReason }, async () => 
     assert.equal(r1.status, 200);
     const second = (await r1.json()) as any;
     assert.notEqual(second.refresh_token, first.refresh_token);
+    await new Promise((r) => setTimeout(r, 11_000)); // past the few seconds in which a second refresh is taken for a client fanning out
     assert.equal((await post(body(first.refresh_token!))).status, 400); // replay
     assert.equal((await post(body(second.refresh_token))).status, 400); // and now the whole grant is gone
   });

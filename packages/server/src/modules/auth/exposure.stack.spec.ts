@@ -199,4 +199,17 @@ describe("exposure", { skip: stack ? false : skipReason }, async () => {
       assert.ok(!ok.body.includes("evil.example"));
     });
   });
+
+  describe("caching and transport hardening (23)", () => {
+    it("tells shared caches not to keep any response, API included, and sets HSTS when reached over https", async () => {
+      for (const p of ["/me", "/knowledge-bases", "/health", "/auth/methods"]) {
+        const r = await raw(p, { headers: { cookie: `lore_session=${cookie}` } });
+        assert.equal(r.headers.get("cache-control"), "no-store", p);
+      }
+      const plain = await raw("/health");
+      assert.equal(plain.headers.get("strict-transport-security"), null, "not over plain http");
+      const behindTls = await raw("/health", { headers: { "x-forwarded-proto": "https" } });
+      assert.match(behindTls.headers.get("strict-transport-security") ?? "", /max-age=\d+/);
+    });
+  });
 });

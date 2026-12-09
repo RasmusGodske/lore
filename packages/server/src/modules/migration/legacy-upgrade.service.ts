@@ -42,7 +42,8 @@ export class LegacyUpgradeService {
     this.log.warn(`upgrading a server of the first version in place: the repository becomes the knowledge base '${slug}'`);
 
     const backup = path.join(this.config.dataDir, "upgrade-from-v1.tar.gz");
-    if (!fs.existsSync(backup)) await this.backup(backup);
+    if (!fs.existsSync(backup)) await this.backup(backup); // as it was, before anything is changed
+    this.sanitize(this.legacyRepo);
 
     const kept: UpgradeReport["open_sessions_kept"] = [];
     let kbId = (conn.prepare("SELECT id FROM knowledge_bases WHERE slug = ?").get(slug) as { id: string } | undefined)?.id;
@@ -76,17 +77,22 @@ export class LegacyUpgradeService {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     if (fs.existsSync(target)) throw new Error(`${target} already exists next to the old repository ${this.legacyRepo}; refusing to guess which is right`);
     fs.renameSync(this.legacyRepo, target);
-    // Nothing pushes any more, and the orchestrator runs git in this repository as root: keep none of the old hooks and none of the old
-    // configuration (a hook, or a setting such as core.fsmonitor, would run); write the known set, as for a new knowledge base.
-    fs.rmSync(path.join(target, "hooks"), { recursive: true, force: true });
-    fs.mkdirSync(path.join(target, "hooks"));
-    fs.writeFileSync(path.join(target, "config"), "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n[receive]\n\tdenyDeletes = true\n");
     fs.rmSync(path.join(this.config.dataDir, "main"), { recursive: true, force: true }); // the old browsable checkout; checkouts/<slug> replaces it
 
     const users = (conn.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
     const needing = (conn.prepare("SELECT COUNT(*) AS n FROM users WHERE email IS NULL AND kind = 'person'").get() as { n: number }).n;
     this.log.warn(`upgrade done: ${users} user(s) kept (${needing} still need an email address), ${kept.length} open session(s) kept on side branches; a copy of the old data is ${backup}`);
     return { slug, users, needing_email: needing, open_sessions_kept: kept, backup };
+  }
+
+  /**
+   * The orchestrator runs git in this repository as root, so before it runs any: keep none of the old hooks and none of the old
+   * configuration (a hook, or a setting such as core.fsmonitor, would run); write the known set, as for a new knowledge base.
+   */
+  private sanitize(repo: string) {
+    fs.rmSync(path.join(repo, "hooks"), { recursive: true, force: true });
+    fs.mkdirSync(path.join(repo, "hooks"));
+    fs.writeFileSync(path.join(repo, "config"), "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n[receive]\n\tdenyDeletes = true\n");
   }
 
   private async backup(file: string) {

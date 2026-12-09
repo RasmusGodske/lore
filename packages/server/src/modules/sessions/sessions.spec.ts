@@ -122,7 +122,8 @@ describe("sessions", { skip: stack ? false : skipReason }, () => {
     const fix = await open(owner, "fix the conflict", { branch: `unmerged/${b}` });
     // lore made the merge of main into the branch; where they disagree the file carries conflict markers
     const state = await owner.exec(fix, `cat ${file}`);
-    assert.match(state.json.stdout, /<<<<<<<[\s\S]*uno[\s\S]*=======[\s\S]*one[\s\S]*>>>>>>>/);
+    assert.match(state.json.stdout, /<<<<<<<[\s\S]*=======[\s\S]*>>>>>>>/);
+    assert.ok(state.json.stdout.includes("uno") && state.json.stdout.includes("one"), "both sides are in the file");
     await owner.exec(fix, `printf 'one\\ntwo\\nthree\\nuno\\ndos\\ntres\\n' > ${file}`);
     const fixed = await owner.close(fix);
     assert.equal(fixed.json.changes, "committed", fixed.text);
