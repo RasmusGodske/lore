@@ -9,6 +9,8 @@ export const UserSchema = z.object({
   admin: z.boolean(),
   disabled: z.boolean(),
   needs_email: z.boolean().describe("A person without an address cannot sign in until an administrator adds one"),
+  last_sign_in_at: z.string().nullable(),
+  last_sign_in_method: z.string().nullable().describe("The id of the sign-in method seen last"),
   created_at: z.string(),
 });
 export class UserDto extends zodDto(UserSchema) {}

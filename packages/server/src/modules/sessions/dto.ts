@@ -62,3 +62,26 @@ export const AuditEventSchema = z.object({
   op: z.enum(["create", "exec", "push", "commit", "unmerged", "close", "reap", "fail"]),
 }).catchall(z.unknown());
 export class AuditEventDto extends zodDto(AuditEventSchema) {}
+
+export class SearchSessionsQueryDto extends zodDto(z.object({
+  scope: z.enum(["mine", "all"]).default("mine").describe("all is for administrators"),
+  state: z.enum(["open", "closed"]).optional(),
+  kb: z.string().optional().describe("A knowledge base slug"),
+  person: z.string().optional().describe("Part of an email address (administrators)"),
+  changes: SessionChangesSchema.optional(),
+  from: z.string().optional(), to: z.string().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  per_page: z.coerce.number().int().min(1).max(100).default(25),
+})) {}
+
+export class SessionRowDto extends zodDto(SessionSchema.extend({ user_email: z.string().describe("Who the session belongs to") })) {}
+export class SessionPageDto extends zodDto(z.object({ items: z.array(SessionRowDto.schema), total: z.number() })) {}
+
+export class EventsQueryDto extends zodDto(z.object({ page: z.coerce.number().int().min(1).default(1), per_page: z.coerce.number().int().min(1).max(100).default(25) })) {}
+export class SessionEventDto extends zodDto(z.object({
+  id: z.number(), ts: z.string(), op: z.string(), cmd: z.string().nullable(), cwd: z.string().nullable(),
+  exit_code: z.number().nullable(), duration_ms: z.number().nullable(), stdout_bytes: z.number().nullable(), stderr_bytes: z.number().nullable(),
+  has_output: z.boolean(), truncated: z.boolean(), detail: z.record(z.string(), z.unknown()).nullable().describe("What the event recorded besides the command: a reason, a commit, a branch"),
+})) {}
+export class SessionEventsPageDto extends zodDto(z.object({ items: z.array(SessionEventDto.schema), total: z.number() })) {}
+export class EventOutputDto extends zodDto(z.object({ stdout: z.string(), stderr: z.string(), truncated: z.boolean() })) {}

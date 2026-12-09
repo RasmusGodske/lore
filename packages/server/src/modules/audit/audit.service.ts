@@ -61,6 +61,21 @@ export class AuditService {
     return this.db.conn.prepare("SELECT * FROM audit_events WHERE session_id = ? ORDER BY id").all(sessionId) as unknown as AuditRow[];
   }
 
+  /** A session's events, newest first, a page at a time. Output is not included: see `outputOf`. */
+  page(sessionId: string, page: number, perPage: number): { items: Omit<AuditRow, "stdin_head" | "stdout_head" | "stderr_head">[]; total: number } {
+    const total = (this.db.conn.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE session_id = ?").get(sessionId) as { n: number }).n;
+    const items = this.db.conn.prepare(`SELECT id, session_id, ts, op, user_id, token_id, remote_ip, cmd, cwd, exit_code, duration_ms, stdin_bytes, stdout_bytes, stderr_bytes, truncated, extra,
+        (stdout_head IS NOT NULL AND stdout_head != '') OR (stderr_head IS NOT NULL AND stderr_head != '') AS has_output
+      FROM audit_events WHERE session_id = ? ORDER BY id DESC LIMIT ? OFFSET ?`).all(sessionId, perPage, (page - 1) * perPage) as unknown as Omit<AuditRow, "stdin_head" | "stdout_head" | "stderr_head">[];
+    return { items, total };
+  }
+
+  /** What one command printed (the first part of it; the full length is on the event). */
+  outputOf(sessionId: string, eventId: number): { stdout: string; stderr: string; truncated: boolean } | undefined {
+    const r = this.db.conn.prepare("SELECT stdout_head, stderr_head, truncated FROM audit_events WHERE session_id = ? AND id = ?").get(sessionId, eventId) as { stdout_head: string | null; stderr_head: string | null; truncated: number } | undefined;
+    return r && { stdout: r.stdout_head ?? "", stderr: r.stderr_head ?? "", truncated: !!r.truncated };
+  }
+
   /** One JSON object per event, nulls omitted. This is the `lore session log` wire format. */
   static toEvent(r: AuditRow): Record<string, unknown> {
     const o: Record<string, unknown> = { ts: r.ts, session: r.session_id, op: r.op };

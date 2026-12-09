@@ -38,6 +38,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One user (admin only) */
+        get: operations["UsersController_one"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Make or unmake an administrator, disable or enable, add an email (admin only). The last administrator cannot be removed */
+        patch: operations["UsersController_update"];
+        trace?: never;
+    };
     "/admin/users/machines": {
         parameters: {
             query?: never;
@@ -53,23 +71,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/admin/users/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Make or unmake an administrator, disable or enable, add an email (admin only). The last administrator cannot be removed */
-        patch: operations["UsersController_update"];
         trace?: never;
     };
     "/admin/users/{id}/tokens": {
@@ -712,6 +713,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The activity log, newest first: sign-ins (refused ones too), sessions, every command in full, commits (and those kept on a side branch), backups. Filter by kind, person, knowledge base and date */
+        get: operations["TimelineController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions": {
         parameters: {
             query?: never;
@@ -724,6 +742,57 @@ export interface paths {
         put?: never;
         /** Create a session in a knowledge base: a fresh sandbox with its own checkout. Needs at least Read access */
         post: operations["SessionsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sessions a page at a time, newest first, with their changes (committed, none, kept on a side branch). Everyone's own; administrators may ask for scope=all and filter by person, knowledge base and date */
+        get: operations["SessionsController_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everything one session did, newest first, a page at a time: each command with its exit code and time. A command's output is fetched separately */
+        get: operations["SessionsController_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/{id}/events/{eventId}/output": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one command printed (the first part; the event says if it was cut) */
+        get: operations["SessionsController_output"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -888,6 +957,9 @@ export interface components {
             disabled: boolean;
             /** @description A person without an address cannot sign in until an administrator adds one */
             needs_email: boolean;
+            last_sign_in_at: string | null;
+            /** @description The id of the sign-in method seen last */
+            last_sign_in_method: string | null;
             created_at: string;
         };
         CreateUserDto: {
@@ -1219,6 +1291,23 @@ export interface components {
             bytes: number;
             at: string;
         };
+        TimelinePageDto_Output: {
+            items: {
+                id: string;
+                ts: string;
+                /** @enum {string} */
+                kind: "sign-in" | "sign-in-refused" | "setup" | "session-opened" | "command" | "session-closed" | "session-failed" | "commit" | "commit-side-branch" | "backup" | "backup-failed";
+                person: string | null;
+                knowledge_base: string | null;
+                session: string | null;
+                method: string | null;
+                ip: string | null;
+                /** @description A command in full, a purpose, a reason, an error */
+                detail: string | null;
+                ok: boolean;
+            }[];
+            total: number;
+        };
         CreateSessionDto: {
             /** @description The slug of the knowledge base to work in (see GET /knowledge-bases) */
             knowledge_base: string;
@@ -1260,6 +1349,68 @@ export interface components {
             last_activity_at: string;
             closed_at: string | null;
             close_reason: string | null;
+        };
+        SessionPageDto_Output: {
+            items: {
+                id: string;
+                /** @enum {string} */
+                state: "created" | "active" | "closed" | "expired" | "failed";
+                /** @description Slug of the knowledge base; null for a session from before knowledge bases */
+                knowledge_base: string | null;
+                /**
+                 * @description What this session may do: a read-only session never commits
+                 * @enum {string}
+                 */
+                grant: "read" | "write";
+                /**
+                 * @description open while the session runs; then committed, none (nothing changed), unmerged (kept on a side branch) or fixed
+                 * @enum {string}
+                 */
+                changes: "open" | "committed" | "none" | "unmerged" | "fixed" | "failed";
+                /** @description The side branch holding a commit that could not be merged; open a session on it to fix it */
+                unmerged_branch: string | null;
+                commit: string | null;
+                branch: string;
+                /** @description Name of the user who created the session */
+                user: string;
+                user_id: string;
+                token_label: string;
+                purpose: string | null;
+                read_only: boolean;
+                base_commit: string | null;
+                created_at: string;
+                last_activity_at: string;
+                closed_at: string | null;
+                close_reason: string | null;
+                /** @description Who the session belongs to */
+                user_email: string;
+            }[];
+            total: number;
+        };
+        SessionEventsPageDto_Output: {
+            items: {
+                id: number;
+                ts: string;
+                op: string;
+                cmd: string | null;
+                cwd: string | null;
+                exit_code: number | null;
+                duration_ms: number | null;
+                stdout_bytes: number | null;
+                stderr_bytes: number | null;
+                has_output: boolean;
+                truncated: boolean;
+                /** @description What the event recorded besides the command: a reason, a commit, a branch */
+                detail: {
+                    [key: string]: unknown;
+                } | null;
+            }[];
+            total: number;
+        };
+        EventOutputDto_Output: {
+            stdout: string;
+            stderr: string;
+            truncated: boolean;
         };
         ExecDto: {
             /** @description Working directory relative to /workspace */
@@ -1388,24 +1539,24 @@ export interface operations {
             };
         };
     };
-    UsersController_createMachine: {
+    UsersController_one: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateMachineDto"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserDto_Output"];
+                };
             };
         };
     };
@@ -1431,6 +1582,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserDto_Output"];
                 };
+            };
+        };
+    };
+    UsersController_createMachine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMachineDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -2433,6 +2605,37 @@ export interface operations {
             };
         };
     };
+    TimelineController_list: {
+        parameters: {
+            query?: {
+                kind?: "everything" | "sign-ins" | "sessions" | "commits" | "backups";
+                /** @description Part of an email address */
+                person?: string;
+                /** @description A knowledge base slug */
+                kb?: string;
+                /** @description ISO time, inclusive */
+                from?: string;
+                /** @description ISO time, inclusive */
+                to?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelinePageDto_Output"];
+                };
+            };
+        };
+    };
     SessionsController_list: {
         parameters: {
             query?: {
@@ -2476,6 +2679,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionDto_Output"];
+                };
+            };
+        };
+    };
+    SessionsController_search: {
+        parameters: {
+            query?: {
+                /** @description all is for administrators */
+                scope?: "mine" | "all";
+                state?: "open" | "closed";
+                /** @description A knowledge base slug */
+                kb?: string;
+                /** @description Part of an email address (administrators) */
+                person?: string;
+                changes?: "open" | "committed" | "none" | "unmerged" | "fixed" | "failed";
+                from?: string;
+                to?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPageDto_Output"];
+                };
+            };
+        };
+    };
+    SessionsController_events: {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionEventsPageDto_Output"];
+                };
+            };
+        };
+    };
+    SessionsController_output: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventOutputDto_Output"];
                 };
             };
         };

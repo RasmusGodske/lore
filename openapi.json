@@ -132,23 +132,29 @@
         ]
       }
     },
-    "/admin/users/machines": {
-      "post": {
-        "operationId": "UsersController_createMachine",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateMachineDto"
-              }
+    "/admin/users/{id}": {
+      "get": {
+        "operationId": "UsersController_one",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
             }
           }
-        },
+        ],
         "responses": {
-          "201": {
-            "description": ""
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDto_Output"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -156,13 +162,11 @@
             "bearer": []
           }
         ],
-        "summary": "Create a machine account with its first token (admin only). The token is shown once; lore keeps only a hash",
+        "summary": "One user (admin only)",
         "tags": [
           "users"
         ]
-      }
-    },
-    "/admin/users/{id}": {
+      },
       "patch": {
         "operationId": "UsersController_update",
         "parameters": [
@@ -203,6 +207,36 @@
           }
         ],
         "summary": "Make or unmake an administrator, disable or enable, add an email (admin only). The last administrator cannot be removed",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/admin/users/machines": {
+      "post": {
+        "operationId": "UsersController_createMachine",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMachineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a machine account with its first token (admin only). The token is shown once; lore keeps only a hash",
         "tags": [
           "users"
         ]
@@ -1826,6 +1860,108 @@
         ]
       }
     },
+    "/admin/activity": {
+      "get": {
+        "operationId": "TimelineController_list",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "everything",
+              "type": "string",
+              "enum": [
+                "everything",
+                "sign-ins",
+                "sessions",
+                "commits",
+                "backups"
+              ]
+            }
+          },
+          {
+            "name": "person",
+            "required": false,
+            "in": "query",
+            "description": "Part of an email address",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kb",
+            "required": false,
+            "in": "query",
+            "description": "A knowledge base slug",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "ISO time, inclusive",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "ISO time, inclusive",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "per_page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 25,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelinePageDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The activity log, newest first: sign-ins (refused ones too), sessions, every command in full, commits (and those kept on a side branch), backups. Filter by kind, person, knowledge base and date",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
     "/sessions": {
       "post": {
         "operationId": "SessionsController_create",
@@ -1906,6 +2042,234 @@
           }
         ],
         "summary": "List your sessions, active ones by default. An administrator sees everyone's",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/sessions/search": {
+      "get": {
+        "operationId": "SessionsController_search",
+        "parameters": [
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "description": "all is for administrators",
+            "schema": {
+              "default": "mine",
+              "type": "string",
+              "enum": [
+                "mine",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ]
+            }
+          },
+          {
+            "name": "kb",
+            "required": false,
+            "in": "query",
+            "description": "A knowledge base slug",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "person",
+            "required": false,
+            "in": "query",
+            "description": "Part of an email address (administrators)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "changes",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "committed",
+                "none",
+                "unmerged",
+                "fixed",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "per_page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPageDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sessions a page at a time, newest first, with their changes (committed, none, kept on a side branch). Everyone's own; administrators may ask for scope=all and filter by person, knowledge base and date",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/sessions/{id}/events": {
+      "get": {
+        "operationId": "SessionsController_events",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "per_page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionEventsPageDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Everything one session did, newest first, a page at a time: each command with its exit code and time. A command's output is fetched separately",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/sessions/{id}/events/{eventId}/output": {
+      "get": {
+        "operationId": "SessionsController_output",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventOutputDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What one command printed (the first part; the event says if it was cut)",
         "tags": [
           "sessions"
         ]
@@ -2320,6 +2684,15 @@
             "type": "boolean",
             "description": "A person without an address cannot sign in until an administrator adds one"
           },
+          "last_sign_in_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "last_sign_in_method": {
+            "type": "string",
+            "description": "The id of the sign-in method seen last",
+            "nullable": true
+          },
           "created_at": {
             "type": "string"
           }
@@ -2332,6 +2705,8 @@
           "admin",
           "disabled",
           "needs_email",
+          "last_sign_in_at",
+          "last_sign_in_method",
           "created_at"
         ],
         "additionalProperties": false
@@ -3576,6 +3951,102 @@
         ],
         "additionalProperties": false
       },
+      "TimelinePageDto_Output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "ts": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "sign-in",
+                    "sign-in-refused",
+                    "setup",
+                    "session-opened",
+                    "command",
+                    "session-closed",
+                    "session-failed",
+                    "commit",
+                    "commit-side-branch",
+                    "backup",
+                    "backup-failed"
+                  ]
+                },
+                "person": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "knowledge_base": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "session": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "method": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ip": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "detail": {
+                  "description": "A command in full, a purpose, a reason, an error",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "ts",
+                "kind",
+                "person",
+                "knowledge_base",
+                "session",
+                "method",
+                "ip",
+                "detail",
+                "ok"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "additionalProperties": false
+      },
       "CreateSessionDto": {
         "type": "object",
         "properties": {
@@ -3711,6 +4182,274 @@
           "last_activity_at",
           "closed_at",
           "close_reason"
+        ],
+        "additionalProperties": false
+      },
+      "SessionPageDto_Output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "created",
+                    "active",
+                    "closed",
+                    "expired",
+                    "failed"
+                  ]
+                },
+                "knowledge_base": {
+                  "description": "Slug of the knowledge base; null for a session from before knowledge bases",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "grant": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write"
+                  ],
+                  "description": "What this session may do: a read-only session never commits"
+                },
+                "changes": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "committed",
+                    "none",
+                    "unmerged",
+                    "fixed",
+                    "failed"
+                  ],
+                  "description": "open while the session runs; then committed, none (nothing changed), unmerged (kept on a side branch) or fixed"
+                },
+                "unmerged_branch": {
+                  "description": "The side branch holding a commit that could not be merged; open a session on it to fix it",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "commit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "user": {
+                  "type": "string",
+                  "description": "Name of the user who created the session"
+                },
+                "user_id": {
+                  "type": "string"
+                },
+                "token_label": {
+                  "type": "string"
+                },
+                "purpose": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "read_only": {
+                  "type": "boolean"
+                },
+                "base_commit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "last_activity_at": {
+                  "type": "string"
+                },
+                "closed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "close_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "user_email": {
+                  "type": "string",
+                  "description": "Who the session belongs to"
+                }
+              },
+              "required": [
+                "id",
+                "state",
+                "knowledge_base",
+                "grant",
+                "changes",
+                "unmerged_branch",
+                "commit",
+                "branch",
+                "user",
+                "user_id",
+                "token_label",
+                "purpose",
+                "read_only",
+                "base_commit",
+                "created_at",
+                "last_activity_at",
+                "closed_at",
+                "close_reason",
+                "user_email"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "SessionEventsPageDto_Output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "ts": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "cmd": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "cwd": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "exit_code": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "duration_ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "stdout_bytes": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "stderr_bytes": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "has_output": {
+                  "type": "boolean"
+                },
+                "truncated": {
+                  "type": "boolean"
+                },
+                "detail": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What the event recorded besides the command: a reason, a commit, a branch"
+                }
+              },
+              "required": [
+                "id",
+                "ts",
+                "op",
+                "cmd",
+                "cwd",
+                "exit_code",
+                "duration_ms",
+                "stdout_bytes",
+                "stderr_bytes",
+                "has_output",
+                "truncated",
+                "detail"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "EventOutputDto_Output": {
+        "type": "object",
+        "properties": {
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stdout",
+          "stderr",
+          "truncated"
         ],
         "additionalProperties": false
       },
