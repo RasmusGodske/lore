@@ -31,9 +31,12 @@ A shared knowledge base that:
    following the Open Knowledge Format (OKF). One server holds several knowledge bases, and
    each person is granted Read or Read & write on some of them.
 2. Is readable and writable by AI agents through sandboxed sessions.
-3. Is equally readable and writable by humans, through a terminal, an editor, or any
-   markdown tool, with no dependency on the agent layer.
+3. Is readable by humans without the agent layer: in the web UI, or as plain files (a read-only
+   checkout of each `main` on the server, or any clone of the repository). People write through the same
+   sessions their agents use.
 4. Records what every agent session did, for audit and for later analysis.
+5. Is run from a web UI by its administrators: people and their grants, knowledge bases, how people sign
+   in, backups, the activity log (`06-web-ui.md`).
 
 Scope covers both operational knowledge (how a system is configured, how a partner
 integration is set up, what was concluded about a recurring question) and internal
@@ -95,15 +98,21 @@ implementation.
   commit authored by the person it was made for.
 - Access per knowledge base: a person sees only the knowledge bases they were granted, and
   removing a grant or disabling a person stops their agents at once.
-- **Later:** a web UI for audit browsing, session listing, file browsing, and user and
-  token management. Not in the first version.
+- People sign in with **OpenID Connect** (Google, Authentik, Microsoft Entra ID or any provider), and
+  only people an administrator added can. Agents connect as the person through the **MCP authorization**
+  flow, so no token is copied by hand; bots that belong to nobody use tokens (`04-interfaces.md`).
+- A **web UI** for browsing knowledge, sessions and history, and for all administration
+  (`06-web-ui.md`).
+- **Backups** the server makes itself to an S3 bucket the operator makes undeletable with object lock; the
+  server's settings live in one registry that the UI and the environment both edit (`04-interfaces.md`).
 
 ## Non-goals
 
 - Multi-tenant isolation between mutually untrusted parties. All sessions are our own
   agents working on our own knowledge.
-- A web UI in the first version. Browsing happens via terminal, editor, or Obsidian over a
-  mounted directory; the UI planned later is for audit and administration, not editing.
+- Editing knowledge in the web UI. The UI is read-only for knowledge (and has no search or upload):
+  agents write, people read. Browsing as plain files, in an editor or Obsidian, over the server's
+  checkouts also remains possible.
 - Replacing the codebase or production database as sources of truth. This stores
   conclusions and context, not primary data.
 - Human review gates before writes land. Agents write directly; mistakes are corrected
@@ -134,7 +143,7 @@ isolation that matters is around the agent's code, not around the orchestrator.
 
 **Gitea or another full git server.** Gives branch protection rules, pull requests, and a
 web UI out of the box. Rejected as heavier than needed: lore needs one operation, landing a
-commit, and the UI we eventually want is for audit and administration, not code hosting.
+commit, and the UI lore has is for reading, audit and administration, not code hosting.
 
 **Letting the sandbox push over git.** The first design had the agent commit and push to a
 server-side hook that enforced branch rules. It worked, but needed a network path from every

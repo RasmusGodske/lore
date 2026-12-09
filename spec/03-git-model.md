@@ -140,4 +140,5 @@ There is no general git remote to restrict, because there is none.
 
 The bare repositories are ordinary git repositories and can be cloned, mirrored or copied
 while the server runs. Landing is an atomic ref update, so a copy taken at any moment holds a
-consistent `main`.
+consistent `main`. The server backs them up itself, one git bundle per knowledge base with all its
+branches, inside its S3 backups (`04-interfaces.md`, "Backups").

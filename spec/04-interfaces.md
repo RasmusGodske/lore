@@ -28,13 +28,14 @@ routes on the same process over it.
 
 ## Identity and auth
 
-**Users** have a name, an admin flag, an optional email address (the identity their commits carry), a kind (`person` or `machine`, the latter for a bot that belongs to nobody) and a disabled time. A disabled user is refused everywhere: their tokens and the proxy header stop working at once. Only admins create users; the very first admin
-and its token are created with `lore-admin` inside the orchestrator container, which talks to
-the database directly. A bot that belongs to nobody is a user with no login, only tokens.
+**Users** have a name, an admin flag, an optional email address (the identity their commits carry), a kind (`person` or `machine`, the latter for a bot that belongs to nobody) and a disabled time. A disabled user is refused everywhere: their tokens and the proxy header stop working at once. Only admins add people (by email) and create machine accounts; the very first administrator is set up
+through the web UI with the one-time setup code (see "Signing in"), and `lore-admin` inside the container is the
+break-glass if the last one is lost. A bot that belongs to nobody is a machine account: no sign-in, only tokens.
 
-**Tokens** belong to a user and carry a label (`claude-code-laptop`, `slack-agent`). Users
-mint their own tokens; an admin may also mint one for any user (`POST /users/{id}/tokens`), which is how a new user gets their first token. Every HTTP
-API and MCP request carries one as `Authorization: Bearer <token>`; only a hash is stored.
+**Tokens** belong to a **machine account** and carry a label (`nightly-report`, `slack-agent`); people get none: they sign in
+(browser) or connect apps by signing in (MCP). An administrator creates a machine account and its first token (`POST /admin/users/machines`)
+and may mint more (`POST /admin/users/{id}/tokens`); the plaintext is shown once, only a hash is stored. A call carries one as
+`Authorization: Bearer <token>`. Tokens issued by the first version to people keep working until disconnected.
 
 **A gateway that passes on each caller's own token** is the main way in for a deployment that
 puts an MCP gateway or login proxy in front of lore (see "Gateways" below).
@@ -160,8 +161,8 @@ a timeout with a clear error is simpler and sufficient. The full contract is the
 document at `/docs/openapi.json`, committed as `openapi.json`.
 
 Authentication: bearer token on every request, or a trusted proxy's identity header (see
-above). No TLS in the first build; do not expose port
-8080 beyond the internal network until there is.
+above). lore speaks plain HTTP on its port; a deployment puts a TLS-terminating proxy (Caddy, in the deployment guide) in front
+and sets the public address (`server.public_url`); never expose the port itself.
 
 ## MCP server
 
@@ -185,7 +186,7 @@ Six tools:
 | `lore_guide` | `topic?` — `lore` (default) returns the guide, `okf` the full OKF specification |
 
 Everything an operator needs and an agent never does lives under `/admin/*`, admin-only:
-`status`, `users`, `users/{id}/tokens`; knowledge bases and their grants are under `/knowledge-bases`, also admin-only to change. The very first admin is created with `lore-admin` inside the container.
+`status`, `users`, `users/{id}/tokens`; knowledge bases and their grants are under `/knowledge-bases`, also admin-only to change. The first administrator is set up through the web UI with the setup code.
 
 **Sessions are explicit.** An earlier draft folded session creation into first use, one
 session per MCP connection, on the grounds that an agent will forget to call create. It was

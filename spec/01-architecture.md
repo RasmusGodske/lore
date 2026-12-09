@@ -7,7 +7,7 @@ Three things run on one host VM.
 | Component | What it is | Where it runs |
 |---|---|---|
 | **Bare repositories** | The permanent knowledge bases: one bare git repo per knowledge base, `<data>/kb/<slug>.git`, plus a read-only checkout of each `main` at `<data>/checkouts/<slug>`. | Host filesystem, e.g. `/srv/lore/kb/`, `/srv/lore/checkouts/` |
-| **Orchestrator** | The application, one NestJS process. Holds the knowledge bases and who may use them, creates sessions, spawns sandboxes, builds and lands the commit when a session ends, tracks state, writes the audit log, and serves the HTTP API, MCP and OpenAPI document. | One container |
+| **Orchestrator** | The application, one NestJS process. Holds the knowledge bases and who may use them, signs people in, creates sessions, spawns sandboxes, builds and lands the commit when a session ends, tracks state, writes the audit log and the activity log, makes backups, and serves the HTTP API, MCP, the OpenAPI document and the web UI. | One container |
 | **Session sandboxes** | One short-lived container per session, where the agent's commands actually run. No network. | Sibling containers, gVisor runtime (`runc` in local development) |
 
 ## Stack
@@ -23,15 +23,35 @@ as `openapi.json`. The HTTP API and the MCP endpoint are two routes on the same 
 over the same core library. There is no git endpoint: sandboxes cannot reach the orchestrator,
 and lore reads their files itself when a session ends.
 
+Around that core, the same process does four more things, each specified once elsewhere:
+
+- **Signing in.** People sign in with a browser through OpenID Connect (`signin` module); a
+  cookie session follows. Agents connect as a person through the MCP authorization flow, with lore as
+  its own authorization server (`oauth` module); machine accounts use tokens, and a gateway or a login
+  proxy can vouch for callers (`auth` module). See `04-interfaces.md`, "Signing in", "Connecting apps"
+  and "Gateways".
+- **Settings.** Every setting (backups, session idle time, retention, the public address) is listed once
+  in a registry, set in the environment or by an administrator in the UI, with secrets encrypted at rest
+  under a key that is never backed up (`settings` module; `04-interfaces.md`, "Settings").
+- **Backups.** The server archives its database and every knowledge base to an S3 bucket on a schedule;
+  object lock on the bucket makes them undeletable (`backups` module; `04-interfaces.md`, "Backups").
+- **The web UI.** A Vue single-page app, built to static files and served on the API's own origin: reading
+  for everyone, administration for administrators (`packages/web`; `06-web-ui.md`).
+
+On the VM, Caddy in front of the orchestrator terminates TLS (`deploy/README.md`); the orchestrator
+itself listens on localhost only.
+
 ### Code layout
 
 The repo is an npm workspace with two packages beside `sandbox/Dockerfile`, `seed/`
-(initial knowledge repo contents) and `docker-compose.yml`:
+(initial knowledge base contents), `docker-compose.yml`, `deploy/` and `dev/` (development stand-ins):
 
 - `packages/server` — the orchestrator, organised as
-  `src/modules/{api,auth,audit,config,database,docker,git,knowledge,sessions,mcp,guide,admin}`. Every module has
-  a `README.md` and an `index.ts` that is its only importable surface; a conventions test
-  enforces that no module imports another's internals and that there are no cycles.
+  `src/modules/{api,auth,signin,oauth,settings,backups,migration,audit,activity,timeline,config,database,docker,git,knowledge,sessions,mcp,guide,admin}`.
+  Every module has a `README.md` and an `index.ts` that is its only importable surface; a conventions
+  test enforces that no module imports another's internals and that there are no cycles.
+- `packages/web` — the web UI (`06-web-ui.md`), built to `packages/web/dist` and served by the server
+  (`LORE_WEB_DIR`); its types are generated from `openapi.json`.
 
 ### Tests
 
@@ -39,7 +59,9 @@ Two tiers, both co-located with their subject as `*.spec.ts`. Isolated unit test
 audit rendering) run with
 `npm test`. Stack-tier tests drive a running orchestrator over HTTP with real sandboxes;
 they skip themselves unless `LORE_TEST_URL` and `LORE_TEST_ADMIN_TOKEN` are set, and
-`npm run test:stack` in `packages/server` runs them against the local compose stack. The
+`npm run test:stack` in `packages/server` runs them against the local compose stack; those that
+need sign-in providers, an S3 server or a gateway use the stand-ins that `dev/up.sh` starts. The
+web UI has Playwright tests (`npm run test:e2e`, `06-web-ui.md`). The
 module-boundary conventions test lives under `packages/server/test/conventions`.
 
 ## Topology
@@ -55,9 +77,11 @@ module-boundary conventions test lives under `packages/server/test/conventions`.
   │  │         /knowledge-bases…                      │                  │
   │  │         /mcp        MCP (streamable HTTP)      │                  │
   │  │         /docs       OpenAPI UI + JSON          │                  │
+  │  │         /auth, /oauth  sign-in, MCP auth       │                  │
+  │  │         /, /k, /manage  the web UI             │                  │
   │  │                                                │                  │
   │  │  SQLite: users, tokens, knowledge bases,       │                  │
-  │  │          grants, sessions, audit               │                  │
+  │  │          grants, sessions, audit, settings     │                  │
   │  └─────────┬──────────────────────────────────────┘                  │
   │            │                                                         │
   │            │ /var/run/docker.sock                                    │
