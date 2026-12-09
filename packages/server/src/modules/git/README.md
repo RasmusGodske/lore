@@ -1,15 +1,17 @@
 # git
 
-Hides the bare knowledge repository: creating and seeding it, installing the pre-receive and
-post-receive hooks on every boot, cloning a workspace onto a session branch with the token-scoped
-remote, snapshotting what a workspace would lose, fast-forwarding `main`, and keeping a browsable
-read-only checkout of `main` at `<data>/main` current after every landing. Also owns the hook
-itself (`hook.ts`, a standalone script run by git, whose rules are the pure functions in
-`hook-rules.ts`) and the push lock that serializes receive-packs so the hook's check and the
-landing cannot race.
+Hides the bare repositories of the knowledge bases (`<data>/kb/<slug>.git`): creating and seeding
+one, cloning a workspace for a session, turning what a session left in its workspace into a commit
+by the person and landing it on `main`, keeping a browsable read-only checkout of each `main` at
+`<data>/checkouts/<slug>`, and the lock that serializes landings.
 
-Public surface: `GitModule`, `GitRepoService`, `PushLockService`.
+Public surface: `GitModule`, `GitRepoService`, and the `LandingResult` and `LandingRequest` types.
 
-Invariants (spec 03): only `session/<own id>` may be pushed, never non-fast-forward, never a
-delete, and only commits that already contain `main`; an accepted push lands on `main` in
-post-receive. Content is never validated.
+Invariants (spec 03):
+- Nothing from a workspace's `.git` is ever trusted or executed: the sandbox owns it. A commit is
+  built with the bare repository as git dir, the workspace as work tree and a private index.
+- A landing is a fast-forward of `main`, or an in-memory merge with it. A merge that conflicts
+  leaves `main` untouched and keeps the commit on `unmerged/<session>`.
+- Landings are serialized, so `main` cannot move between the check and the update.
+- The commit's author and committer are the person's email (name and email both). Content is
+  never validated.

@@ -27,8 +27,9 @@ shared place to put what those investigations conclude.
 
 A shared knowledge base that:
 
-1. Stores knowledge as plain markdown files in a git repository, following the Open
-   Knowledge Format (OKF).
+1. Stores knowledge as plain markdown files in git repositories, one per knowledge base,
+   following the Open Knowledge Format (OKF). One server holds several knowledge bases, and
+   each person is granted Read or Read & write on some of them.
 2. Is readable and writable by AI agents through sandboxed sessions.
 3. Is equally readable and writable by humans, through a terminal, an editor, or any
    markdown tool, with no dependency on the agent layer.
@@ -51,15 +52,19 @@ If this system disappears, the knowledge is still fully usable.
 `cat`, `sed`, `git`. Expose a sandboxed shell and they get all of it for free, including
 composition (pipes, `xargs`, `jq`) that a hand-built tool surface could never match.
 
-**Git is the interface for merging, deliberately.** Not because git is the only way to
-reconcile changes, but because agents already understand `push rejected: non-fast-forward`,
-conflict markers, and "merge and resolve". Reusing that vocabulary means no new semantics
-to teach. The model is a junior developer on a protected branch: work freely on your own
-branch, and it is your job to arrive at something mergeable.
+**Git is the store and the merge mechanism; the agent never has to touch it.** An agent
+edits files in its sandbox and nothing else. When its session ends, lore makes one commit
+from the files, in the name of the person the agent acts for, and lands it on `main`: a
+fast-forward when `main` has not moved, an automatic merge when it has. If two changes
+conflict, nothing is lost: the commit waits on a side branch, and a later session fixes it
+with the conflict markers git writes. The model is a contributor whose pull request is
+merged for them, and who is called back only when a conflict needs a human or an agent to
+decide.
 
-**Enforcement lives where the agent cannot reach it.** Rules are enforced by a server-side
-git hook, not by validating commands before they run. There is no allowlist of permitted
-commands to maintain and no command-approval layer.
+**Enforcement lives where the agent cannot reach it.** Who may read or write which knowledge
+base is decided by one access check in the orchestrator, asked on every call. The sandbox has
+no network and no credential, so there is nothing for it to push to and nothing to bypass.
+There is no allowlist of permitted commands to maintain and no command-approval layer.
 
 **Isolation by boundary, not by inspection.** The sandbox does not judge what the agent
 runs. It guarantees that whatever the agent runs cannot reach the host, other sessions, or
@@ -86,7 +91,10 @@ implementation.
 - Deployable as a single container image plus a one-time host setup.
 - Full audit trail: every session, every command, who ran it and from where, success and
   failure.
-- Every session attributable to a user and to the named token that created it.
+- Every session attributable to a user and to the named token that created it, and every
+  commit authored by the person it was made for.
+- Access per knowledge base: a person sees only the knowledge bases they were granted, and
+  removing a grant or disabling a person stops their agents at once.
 - **Later:** a web UI for audit browsing, session listing, file browsing, and user and
   token management. Not in the first version.
 
@@ -125,9 +133,14 @@ gVisor inside an inner Docker daemon is fragile and needs special privileges. Th
 isolation that matters is around the agent's code, not around the orchestrator.
 
 **Gitea or another full git server.** Gives branch protection rules, pull requests, and a
-web UI out of the box. Rejected as heavier than needed: the rules we want are a short hook
-script, and the UI we eventually want is for audit and administration, not code hosting.
-Reconsider if the rule set grows complicated.
+web UI out of the box. Rejected as heavier than needed: lore needs one operation, landing a
+commit, and the UI we eventually want is for audit and administration, not code hosting.
+
+**Letting the sandbox push over git.** The first design had the agent commit and push to a
+server-side hook that enforced branch rules. It worked, but needed a network path from every
+sandbox to the orchestrator, a credential per session, and a firewall rule against that path
+reaching the host. Committing on close removes all three, and lets the commit carry the
+person's identity rather than the session's.
 
 **Building on an existing OKF MCP server** (`fellowgeek/mcp-memory`, `hdean-ssp/okf-mcp`,
 `zosmaai/pi-llm-wiki`). All are early, none show meaningful adoption, and none match the

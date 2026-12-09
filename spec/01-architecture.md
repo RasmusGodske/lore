@@ -6,9 +6,9 @@ Three things run on one host VM.
 
 | Component | What it is | Where it runs |
 |---|---|---|
-| **Bare repository** | The permanent knowledge base. A bare git repo plus its `hooks/` directory. | Host filesystem, e.g. `/srv/lore/knowledge.git` |
-| **Orchestrator** | The application, one NestJS process. Creates sessions, spawns sandboxes, tracks state, writes the audit log, serves the HTTP API, MCP and OpenAPI document, and serves the bare repo over git smart HTTP (`git http-backend` + pre-receive hook). | One container |
-| **Session sandboxes** | One short-lived container per session, where the agent's commands actually run. | Sibling containers, gVisor runtime (`runc` in local development) |
+| **Bare repositories** | The permanent knowledge bases: one bare git repo per knowledge base, `<data>/kb/<slug>.git`, plus a read-only checkout of each `main` at `<data>/checkouts/<slug>`. | Host filesystem, e.g. `/srv/lore/kb/`, `/srv/lore/checkouts/` |
+| **Orchestrator** | The application, one NestJS process. Holds the knowledge bases and who may use them, creates sessions, spawns sandboxes, builds and lands the commit when a session ends, tracks state, writes the audit log, and serves the HTTP API, MCP and OpenAPI document. | One container |
+| **Session sandboxes** | One short-lived container per session, where the agent's commands actually run. No network. | Sibling containers, gVisor runtime (`runc` in local development) |
 
 ## Stack
 
@@ -20,8 +20,8 @@ working on the code already knows the conventions. Request validation and the Op
 document both come from zod schemas, via `nestjs-zod` and `@nestjs/swagger`; the document
 is served at `/docs` (Swagger UI) and `/docs/openapi.json`, and committed at the repo root
 as `openapi.json`. The HTTP API and the MCP endpoint are two routes on the same process
-over the same core library; the git endpoint is a third route that spawns
-`git http-backend` as a CGI process.
+over the same core library. There is no git endpoint: sandboxes cannot reach the orchestrator,
+and lore reads their files itself when a session ends.
 
 ### Code layout
 
@@ -29,14 +29,14 @@ The repo is an npm workspace with two packages beside `sandbox/Dockerfile`, `see
 (initial knowledge repo contents) and `docker-compose.yml`:
 
 - `packages/server` — the orchestrator, organised as
-  `src/modules/{api,auth,audit,config,database,docker,git,sessions,mcp}`. Every module has
+  `src/modules/{api,auth,audit,config,database,docker,git,knowledge,sessions,mcp,guide,admin}`. Every module has
   a `README.md` and an `index.ts` that is its only importable surface; a conventions test
   enforces that no module imports another's internals and that there are no cycles.
 
 ### Tests
 
-Two tiers, both co-located with their subject as `*.spec.ts`. Isolated unit tests (hook
-rules, audit rendering) run with
+Two tiers, both co-located with their subject as `*.spec.ts`. Isolated unit tests (landing,
+audit rendering) run with
 `npm test`. Stack-tier tests drive a running orchestrator over HTTP with real sandboxes;
 they skip themselves unless `LORE_TEST_URL` and `LORE_TEST_ADMIN_TOKEN` are set, and
 `npm run test:stack` in `packages/server` runs them against the local compose stack. The
@@ -52,29 +52,30 @@ module-boundary conventions test lives under `packages/server/test/conventions`.
   │  │  Orchestrator (one container, one process)     │                  │
   │  │                                                │                  │
   │  │  :8080  /sessions…  HTTP API                   │                  │
+  │  │         /knowledge-bases…                      │                  │
   │  │         /mcp        MCP (streamable HTTP)      │                  │
   │  │         /docs       OpenAPI UI + JSON          │                  │
-  │  │         /git/<git-token>/knowledge.git         │◄───┐             │
-  │  │           git http-backend + pre-receive hook  │    │             │
-  │  │                                                │    │ git over    │
-  │  │  SQLite: users, tokens, sessions, audit        │    │ HTTP        │
-  │  └─────────┬──────────────────────────────────────┘    │             │
-  │            │                                           │             │
-  │            │ /var/run/docker.sock                      │             │
-  │            ▼                                           │             │
-  │  ┌──────────────────────────────────────────┐          │             │
-  │  │  Host Docker daemon                      │          │             │
-  │  └─────────┬────────────────────────────────┘          │             │
-  │            │ spawns siblings                           │             │
-  │  ┌─────────▼──────────┐  ┌──────────────────┐          │             │
-  │  │ sandbox:sess-abc   │  │ sandbox:sess-xyz │──────────┘             │
-  │  │ --runtime=runsc    │  │ --runtime=runsc  │  (lore-net, --internal)  │
+  │  │                                                │                  │
+  │  │  SQLite: users, tokens, knowledge bases,       │                  │
+  │  │          grants, sessions, audit               │                  │
+  │  └─────────┬──────────────────────────────────────┘                  │
+  │            │                                                         │
+  │            │ /var/run/docker.sock                                    │
+  │            ▼                                                         │
+  │  ┌──────────────────────────────────────────┐                        │
+  │  │  Host Docker daemon                      │                        │
+  │  └─────────┬────────────────────────────────┘                        │
+  │            │ spawns siblings, --network none                         │
+  │  ┌─────────▼──────────┐  ┌──────────────────┐                        │
+  │  │ sandbox:sess-abc   │  │ sandbox:sess-xyz │                        │
+  │  │ --runtime=runsc    │  │ --runtime=runsc  │                        │
   │  │ /workspace mounted │  │ /workspace       │                        │
   │  └────────────────────┘  └──────────────────┘                        │
   │                                                                      │
-  │  /srv/lore/knowledge.git    ← bare repository, never mounted in sandbox│
-  │  /srv/lore/sessions/<id>/   ← per-session working directories          │
-  │  /srv/lore/lore.db            ← SQLite state and audit                   │
+  │  /srv/lore/kb/<slug>.git     ← bare repositories, never mounted        │
+  │  /srv/lore/checkouts/<slug>  ← read-only checkout of each main         │
+  │  /srv/lore/sessions/<id>/    ← per-session working directories         │
+  │  /srv/lore/lore.db           ← SQLite state and audit                  │
   └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -112,7 +113,7 @@ building, pushing, or running images changes.
 docker run -d \
   --runtime=$LORE_SANDBOX_RUNTIME \
   --name lore-sess-<id> \
-  --network lore-net \
+  --network none \
   --user 1000 \
   --cap-drop ALL \
   --read-only \
@@ -134,31 +135,18 @@ Notes:
 - `--read-only` on the root filesystem, with `/workspace` and `/tmp` writable. The agent
   should not be modifying its own toolchain.
 - Resource limits are defence against runaway scripts, not against attackers.
-- `--network lore-net` gives reachability to the orchestrator's git endpoint and nothing
-  else. See below.
+- `--network none`: the sandbox has no network interface but loopback. See below.
 
 ## Network
 
-Sandboxes need exactly one thing from the network: the orchestrator's git endpoint.
-`lore-net` is a Docker `--internal` network: the orchestrator and the sandboxes are attached
-to it, it has no route to the outside, and sandboxes are attached to nothing else.
+Sandboxes get **no network at all**. They need nothing from one: the workspace is a complete
+copy of the knowledge base, commands run through `docker exec`, and lore reads the workspace's
+files itself when the session ends. There is no git remote, no credential and no route to the
+orchestrator, so there is also no path to the host's own listeners to firewall.
 
-So sandboxes have no internet access. Denying it removes a class of exfiltration and
-prompt-injection risk; the cost is that an agent cannot fetch a referenced URL and file it
-into the wiki. Decided: denied. Revisit if it turns out to be limiting.
-
-### Two things the network does not do on its own
-
-Sandboxes resolve `lore-server` from an entry the orchestrator writes into their hosts
-file, not from Docker's DNS: under gVisor the container cannot reach Docker's embedded
-resolver. The address is the orchestrator's own on the sandbox network, since it is also
-attached to the default network and a plain lookup returns that address instead.
-
-An internal network stops routing out, but the host's own listeners remain reachable through
-the bridge gateway. The bridge therefore has a fixed name, `lore-net`, and the host firewall
-refuses everything arriving from it, ahead of any allow rule (see `deploy/`). Verified from a
-session on the VM: the internet, the public address, and the gateway are unreachable; the
-orchestrator's git endpoint is.
+Denying the network removes a class of exfiltration and prompt-injection risk; the cost is
+that an agent cannot fetch a referenced URL and file it into the wiki. Decided: denied.
+Revisit if it turns out to be limiting.
 
 ## The orchestrator container
 
@@ -172,13 +160,11 @@ docker run -d \
   -e LORE_SANDBOX_RUNTIME=runsc \
   -p 8080:8080 \
   lore-server:latest
-docker network connect lore-net lore-server
 ```
 
-The orchestrator sits on two networks: the default bridge, so `-p 8080:8080` works (an
-`--internal` network cannot publish ports), and `lore-net`, where sandboxes reach it as
-`lore-server:8080`. `docker-compose.yml` in the repo does the same for local
-development with `LORE_SANDBOX_RUNTIME=runc`.
+`docker-compose.yml` in the repo does the same for local development with
+`LORE_SANDBOX_RUNTIME=runc`. The data directory is given to the orchestrator as the host path
+too (`LORE_HOST_DATA_DIR`), because sandbox bind mounts are created by the host daemon.
 
 **The Docker socket mount is the significant one.** The Docker CLI is only a client; all
 real work is done by a background daemon on the host, reached over a Unix socket. Mounting
@@ -193,8 +179,8 @@ disappear underneath it without the operator needing to think about them.
 ## Two images
 
 **`lore-server`** — the application: one Node 22 (NestJS) process with session management,
-SQLite state and audit log, HTTP API, MCP endpoint, and the git smart HTTP route. Needs
-git (for `http-backend` and workspace clones) and the Docker socket.
+SQLite state and audit log, HTTP API and MCP endpoint. Needs git (for workspace clones and
+for building and merging commits) and the Docker socket.
 
 **`lore-sandbox`** — the agent's environment, run as uid 1000. Whatever tools the agent
 should have:

@@ -3,7 +3,13 @@ import { DatabaseService, now } from "../database";
 import { shortId } from "./ids";
 import { badRequest } from "../api";
 
-export interface UserRow { id: string; name: string; is_admin: number; created_at: string }
+export interface UserRow {
+  id: string; name: string; is_admin: number; created_at: string;
+  /** The person's address; the name of a v1 user that was not one stays without. */
+  email: string | null;
+  disabled_at: string | null;
+  kind: "person" | "machine";
+}
 
 @Injectable()
 export class UsersService {
@@ -17,9 +23,9 @@ export class UsersService {
       throw badRequest("user name must be lowercase letters, digits, '.', '_', '-', '@' or '+'");
     }
     if (this.byName(name)) throw badRequest(`user '${name}' already exists`);
-    const row: UserRow = { id: shortId(8), name, is_admin: isAdmin ? 1 : 0, created_at: now() };
-    this.db.conn.prepare("INSERT INTO users (id, name, is_admin, created_at) VALUES (?, ?, ?, ?)")
-      .run(row.id, row.name, row.is_admin, row.created_at);
+    const row: UserRow = { id: shortId(8), name, is_admin: isAdmin ? 1 : 0, created_at: now(), email: name.includes("@") ? name : null, disabled_at: null, kind: "person" };
+    this.db.conn.prepare("INSERT INTO users (id, name, is_admin, created_at, email) VALUES (?, ?, ?, ?, ?)")
+      .run(row.id, row.name, row.is_admin, row.created_at, row.email);
     return row;
   }
 

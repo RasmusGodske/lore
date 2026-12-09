@@ -2,10 +2,16 @@ import { z } from "zod";
 import { zodDto } from "../api";
 
 export const SessionStateSchema = z.enum(["created", "active", "closed", "expired", "failed"]);
+export const SessionChangesSchema = z.enum(["open", "committed", "none", "unmerged", "fixed", "failed"]);
 
 export const SessionSchema = z.object({
   id: z.string(),
   state: SessionStateSchema,
+  knowledge_base: z.string().nullable().describe("Slug of the knowledge base; null for a session from before knowledge bases"),
+  grant: z.enum(["read", "write"]).describe("What this session may do: a read-only session never commits"),
+  changes: SessionChangesSchema.describe("open while the session runs; then committed, none (nothing changed), unmerged (kept on a side branch) or fixed"),
+  unmerged_branch: z.string().nullable().describe("The side branch holding a commit that could not be merged; open a session on it to fix it"),
+  commit: z.string().nullable(),
   branch: z.string(),
   user: z.string().describe("Name of the user who created the session"),
   user_id: z.string(),
@@ -21,8 +27,10 @@ export const SessionSchema = z.object({
 export class SessionDto extends zodDto(SessionSchema) {}
 
 export class CreateSessionDto extends zodDto(z.object({
-  purpose: z.string().max(500).optional().describe("What this session is for, one line"),
-  read_only: z.boolean().optional().describe("Refuse every push from this session; it may read but not write"),
+  knowledge_base: z.string().min(1).describe("The slug of the knowledge base to work in (see GET /knowledge-bases)"),
+  purpose: z.string().max(500).optional().describe("What this session is for, one line; it becomes the commit message"),
+  read_only: z.boolean().optional().describe("Never commit, even if the grant allows writing"),
+  branch: z.string().regex(/^unmerged\/[a-z0-9]+$/).optional().describe("A side branch to fix: the workspace starts from it instead of main"),
 })) {}
 
 export class ListSessionsQueryDto extends zodDto(z.object({
@@ -51,6 +59,6 @@ export class ExecResultDto extends zodDto(ExecResultSchema) {}
 export const AuditEventSchema = z.object({
   ts: z.string(),
   session: z.string(),
-  op: z.enum(["create", "exec", "push", "close", "reap", "fail"]),
+  op: z.enum(["create", "exec", "push", "commit", "unmerged", "close", "reap", "fail"]),
 }).catchall(z.unknown());
 export class AuditEventDto extends zodDto(AuditEventSchema) {}

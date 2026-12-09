@@ -1,7 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import Docker from "dockerode";
 import { PassThrough, Readable } from "node:stream";
-import os from "node:os";
 import { ConfigService } from "../config";
 import { connectionError, timeoutError } from "../api";
 
@@ -44,33 +43,8 @@ export class DockerService {
     try { await this.docker.ping(); } catch (e) { this.wrap(e); }
   }
 
-  private hostEntry?: string[];
-
-  /**
-   * The sandbox reaches the orchestrator by name for `git push`. Under gVisor the container
-   * cannot use Docker's embedded DNS (127.0.0.11 is not reachable from gVisor's network stack),
-   * so the name is pinned in the sandbox's hosts file. The address must be the orchestrator's
-   * own address on the sandbox network: it also sits on the default network, and a plain name
-   * lookup returns that one, which sandboxes cannot reach.
-   */
-  private async orchestratorHostEntry(): Promise<string[]> {
-    if (this.hostEntry) return this.hostEntry;
-    const env = this.config.env;
-    try {
-      const me = await this.docker.getContainer(os.hostname()).inspect();
-      const address = me.NetworkSettings.Networks[env.LORE_SANDBOX_NETWORK]?.IPAddress;
-      if (!address) throw new Error(`orchestrator is not attached to network ${env.LORE_SANDBOX_NETWORK}`);
-      this.hostEntry = [`${env.LORE_SERVER_HOST}:${address}`];
-    } catch (e) {
-      this.log.warn(`could not determine the orchestrator's address on ${env.LORE_SANDBOX_NETWORK}: ${String(e)}; relying on container DNS`);
-      this.hostEntry = [];
-    }
-    return this.hostEntry;
-  }
-
   async startSandbox(sessionId: string): Promise<string> {
     const env = this.config.env;
-    const extraHosts = await this.orchestratorHostEntry();
     try {
       const container = await this.docker.createContainer({
         Image: env.LORE_SANDBOX_IMAGE,
@@ -82,7 +56,7 @@ export class DockerService {
         Labels: { "lore.session": sessionId, "lore.role": "sandbox" },
         HostConfig: {
           Runtime: env.LORE_SANDBOX_RUNTIME,
-          NetworkMode: env.LORE_SANDBOX_NETWORK,
+          NetworkMode: "none",
           ReadonlyRootfs: true,
           Tmpfs: { "/tmp": "rw,noexec,nosuid,size=256m" },
           Binds: [`${this.config.hostWorkspacePath(sessionId)}:/workspace`],
@@ -91,7 +65,6 @@ export class DockerService {
           PidsLimit: env.LORE_SANDBOX_PIDS_LIMIT,
           CapDrop: ["ALL"],
           SecurityOpt: ["no-new-privileges"],
-          ExtraHosts: extraHosts,
         },
       });
       await container.start();

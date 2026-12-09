@@ -38,6 +38,20 @@ CREATE TABLE IF NOT EXISTS sessions (
   closed_at TEXT,
   close_reason TEXT
 );
+CREATE TABLE IF NOT EXISTS knowledge_bases (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  archived_at TEXT
+);
+CREATE TABLE IF NOT EXISTS grants (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  kb_id TEXT NOT NULL REFERENCES knowledge_bases(id),
+  level TEXT NOT NULL CHECK (level IN ('read','write')),
+  PRIMARY KEY (user_id, kb_id)
+);
 CREATE TABLE IF NOT EXISTS audit_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL REFERENCES sessions(id),
@@ -63,6 +77,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
 
 export const INDEXES = `
 CREATE INDEX IF NOT EXISTS sessions_state ON sessions(state);
+CREATE INDEX IF NOT EXISTS grants_kb ON grants(kb_id);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id, created_at);
 CREATE INDEX IF NOT EXISTS audit_session ON audit_events(session_id, id);
 CREATE INDEX IF NOT EXISTS audit_user ON audit_events(user_id, ts);
@@ -117,7 +132,12 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
 /** Column -> DDL, per table. Add here when a column is added to SCHEMA after first release. Runs before indexes. */
 export const MIGRATION_COLUMNS: Record<string, Record<string, string>> = {
-  sessions: { created_ip: "TEXT", read_only: "INTEGER NOT NULL DEFAULT 0" },
+  users: { email: "TEXT", disabled_at: "TEXT", kind: "TEXT NOT NULL DEFAULT 'person'" },
+  sessions: {
+    created_ip: "TEXT", read_only: "INTEGER NOT NULL DEFAULT 0",
+    kb_id: "TEXT", changes: "TEXT NOT NULL DEFAULT 'open'", commit_sha: "TEXT",
+    unmerged_branch: "TEXT", source_branch: "TEXT", main_at_open: "TEXT",
+  },
   audit_events: {
     user_id: "TEXT", token_id: "TEXT", remote_ip: "TEXT",
     stdin_bytes: "INTEGER", stdin_head: "TEXT", truncated: "INTEGER NOT NULL DEFAULT 0",

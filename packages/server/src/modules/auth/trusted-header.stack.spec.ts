@@ -9,7 +9,7 @@
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { stackTier, skipReason, Api } from "../../../test/support/stack";
+import { stackTier, skipReason, Api, freshKb } from "../../../test/support/stack";
 
 const stack = stackTier();
 const header = process.env.LORE_TEST_TRUSTED_HEADER;
@@ -39,7 +39,10 @@ describe("trusted identity header (stack)", { skip: !stack ? skipReason : !heade
   });
 
   it("attributes the session and its commands to that person in the audit log", async () => {
-    const created = await as("POST", "/sessions", { purpose: "trusted header test" });
+    const kb = await freshKb(stack!);
+    const meNow = (await as("GET", "/me")).json;
+    await admin.call("PUT", `/knowledge-bases/${kb}/grants/${meNow.user_id}`, { level: "write" });
+    const created = await as("POST", "/sessions", { knowledge_base: kb, purpose: "trusted header test" });
     assert.equal(created.status, 201, created.text);
     const id = created.json.id;
     try {

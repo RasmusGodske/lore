@@ -28,7 +28,7 @@ routes on the same process over it.
 
 ## Identity and auth
 
-**Users** have a name and an admin flag. Only admins create users; the very first admin
+**Users** have a name, an admin flag, an optional email address (the identity their commits carry), a kind (`person` or `machine`, the latter for a bot that belongs to nobody) and a disabled time. A disabled user is refused everywhere: their tokens and the proxy header stop working at once. Only admins create users; the very first admin
 and its token are created with `lore-admin` inside the orchestrator container, which talks to
 the database directly. A bot that belongs to nobody is a user with no login, only tokens.
 
@@ -62,20 +62,43 @@ on, always together: `LORE_AUTH_TRUSTED_HEADER` (the header, e.g. `X-Forwarded-E
   Revoking that credential refuses the user through the proxy (`lore-admin token restore <id>`
   lifts it); access itself is the proxy's business.
 
-It applies to every authenticated route, the HTTP API and MCP alike, and to nothing on the git
-route, whose per-session token is unchanged. The mode is only as safe as the network: the proxy
-must be the only route to lore, and the trusted list must name the proxy's exact address,
-never a range that includes sandboxes (`lore-net`), which can reach the orchestrator.
+It applies to every authenticated route, the HTTP API and MCP alike. The mode is only as safe
+as the network: the proxy must be the only route to lore, and the trusted list must name the
+proxy's exact address, never a range.
 
-**Permissions** are the admin flag plus ownership, nothing else. Every token may create
-sessions, list and show any session, and read any audit log. Running commands in a session
-or closing it is allowed only for its owner — the user behind the token that created it —
-or an admin; anyone else gets 403 (transport code 101). Managing users, and other people's
-tokens, is admin-only.
+**Knowledge bases and grants.** One server holds several knowledge bases, each with a name, a
+slug (lowercase letters, digits and `-`, fixed once made), a markdown description of what it
+holds, and an archived flag. An administrator creates, edits, archives and deletes them;
+**delete is allowed only when archived, and only with the slug typed exactly**, and removes
+the repository for good (backups already taken are not touched). The administrator who
+creates one is given Read & write on it.
+
+Access is a **grant per person per knowledge base**: *Read*, or *Read & write*. An
+administrator sets and removes them (`PUT` and `DELETE /knowledge-bases/{slug}/grants/{userId}`).
+
+- **One chokepoint decides.** `AccessService` is the only place that turns a person and a
+  knowledge base into a decision, and every call that reads or writes knowledge asks it, every
+  time, with nothing cached. Removing a grant, or disabling the person, therefore stops every
+  app acting as them on the next call, with no token to hunt down. A session already open
+  keeps its sandbox, but its changes are discarded at close if the person no longer has write
+  access (`02-session-lifecycle.md`).
+- **A person without a grant gets "not found"**, exactly as for a slug that does not exist
+  (transport code 102), so the existence of a knowledge base is not revealed. A person with
+  Read who asks for more than Read gets 403 (code 101).
+- **Being an administrator gives no access to content by itself.** An administrator manages
+  knowledge bases, grants and users, and sees every knowledge base in the HTTP list (with a null
+  grant where they have none; the MCP tool lists only those they hold a grant on); to read or write one they give themselves a grant.
+- A Read grant gives sessions that read but never commit.
+
+**Sessions** are visible to their owner (the user behind the token that created them) and to
+administrators, and to nobody else; the same holds for a session's audit log. Running commands
+in a session or closing it is allowed only for its owner or an administrator; anyone else gets
+"not found" for show and log, and 403 for exec and close. Fixing someone else's side branch
+(`03-git-model.md`) is allowed for the owner of the session it came from, or an administrator,
+and needs write access. Managing users, and other people's tokens, is admin-only.
 
 A session records which user, which token and which client IP created it. That replaces any
-free-text actor field; `purpose` stays free-text. Per-session git tokens are a separate,
-narrower credential (see `03-git-model.md`).
+free-text actor field; `purpose` stays free-text, and becomes the commit message.
 
 ## Operations
 
@@ -84,19 +107,21 @@ inside the sandbox.
 
 | Operation | Purpose |
 |---|---|
-| `session create` | Provision workspace + sandbox. Returns session ID. |
-| `session close` | Tear down. Owner or admin. |
-| `session list`, `session show` | Sessions and their state. |
-| `session log` | Audit log for a session. |
+| `knowledge bases` | The ones this person can reach, with name, slug, description and grant. |
+| `session create` | Provision workspace + sandbox in a named knowledge base. Returns session ID. |
+| `session close` | Stop the sandbox, commit and land the changes. Owner or admin. |
+| `session list`, `session show` | Sessions and their state, and what became of their changes. Owner or admin. |
+| `session log` | Audit log for a session. Owner or admin. |
 | `exec` | Run a shell command in a session's sandbox, optionally with stdin. Owner or admin. |
 | `me`, `token create/list/revoke` | Who am I; my own tokens. HTTP, not MCP. |
 | `user create/list/token` | Administration. Admin only; HTTP, not MCP. |
+| `knowledge base create/update/archive/delete`, `grant set/remove` | Administration. Admin only; HTTP, not MCP. |
 
 There is no `read_file`, `write_file`, `search`, or `move`. Those are `cat`, a redirect,
 `rg`, and `mv`, run through `exec`. Adding them would be reimplementing the shell, worse.
 
-Committing and pushing are also just `exec` — the agent runs `git` itself. There is no
-`commit` operation, because git already is one.
+There is no `commit` or `push` operation either, and the agent does not need one: lore commits
+the workspace's files when the session closes (`03-git-model.md`).
 
 ## HTTP API
 
@@ -104,18 +129,23 @@ Same operations. Sketch:
 
 ```
 GET    /me                        -> {user, token, admin}
-POST   /sessions                  -> {id, state, branch}
-GET    /sessions                  -> [...]
-GET    /sessions/{id}             -> {...}
-DELETE /sessions/{id}                (owner or admin)
+GET    /knowledge-bases           -> the ones you can reach, with your grant
+POST   /sessions                  -> {id, state, knowledge_base, ...}  body: {knowledge_base, purpose?, read_only?, branch?}
+GET    /sessions                  -> [...]   your own; an admin sees everyone's
+GET    /sessions/{id}             -> {...}   (owner or admin)
+DELETE /sessions/{id}                (owner or admin) commits and lands the changes
 POST   /sessions/{id}/exec        -> {stdout, stderr, exit_code, duration_ms}  (owner or admin)
 POST   /sessions/{id}/exec/stdin  -> same; the body is the command's stdin
-GET    /sessions/{id}/log         -> JSONL
+GET    /sessions/{id}/log         -> JSONL   (owner or admin)
 POST   /tokens, GET /tokens, DELETE /tokens/{id}       own tokens
 POST   /users, GET /users, POST /users/{id}/tokens     admin only
+POST   /knowledge-bases, PATCH /knowledge-bases/{slug}      admin only
+POST   /knowledge-bases/{slug}/archive, .../unarchive       admin only
+DELETE /knowledge-bases/{slug}?confirm={slug}               admin only, archived only
+GET    /knowledge-bases/{slug}/grants                       admin only
+PUT, DELETE /knowledge-bases/{slug}/grants/{userId}         admin only
 GET    /docs, /docs/openapi.json  -> Swagger UI and the OpenAPI document
 POST   /mcp                       -> MCP over streamable HTTP (below)
-*      /git/{git-token}/knowledge.git/*  -> git smart HTTP, sandboxes only (03-git-model.md)
 ```
 
 `exec` takes `{command, cwd?, timeout_ms?}`; default 60 s, maximum 10 minutes, returned
@@ -123,13 +153,12 @@ output capped at 1 MB. `exec/stdin` is the same operation for bulk input: an
 `application/octet-stream` body that becomes the command's stdin, with the command
 percent-encoded in the `x-lore-command` header and `x-lore-cwd` / `x-lore-timeout-ms` for the
 rest. A command that hits its timeout is a 504; a malformed request is a 400; exec or close
-on a session you do not own is a 403. Long-running commands would otherwise need streaming;
+on a session you do not own is a 403; a knowledge base you have no grant on is a 404. Long-running commands would otherwise need streaming;
 a timeout with a clear error is simpler and sufficient. The full contract is the OpenAPI
 document at `/docs/openapi.json`, committed as `openapi.json`.
 
 Authentication: bearer token on every request, or a trusted proxy's identity header (see
-above), except the git route, which is
-authenticated by the git token in its path. No TLS in the first build; do not expose port
+above). No TLS in the first build; do not expose port
 8080 beyond the internal network until there is.
 
 ## MCP server
@@ -142,18 +171,19 @@ claude mcp add --transport http lore http://host:8080/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-Four tools:
+Six tools:
 
 | Tool | Arguments |
 |---|---|
-| `lore_session_create` | `purpose?` — returns the session ID |
+| `lore_knowledge_bases` | — lists the knowledge bases this person can reach: name, slug, markdown description, grant |
+| `lore_session_create` | `knowledge_base` (slug, required), `purpose?`, `read_only?`, `branch?` — returns the session ID |
 | `lore_session_list` | — |
 | `lore_session_close` | `session_id` |
 | `lore_shell` | `session_id`, `command`, `cwd?`, `timeout_ms?` |
 | `lore_guide` | `topic?` — `lore` (default) returns the guide, `okf` the full OKF specification |
 
 Everything an operator needs and an agent never does lives under `/admin/*`, admin-only:
-`status`, `users`, `users/{id}/tokens`. The very first admin is created with `lore-admin` inside the container.
+`status`, `users`, `users/{id}/tokens`; knowledge bases and their grants are under `/knowledge-bases`, also admin-only to change. The very first admin is created with `lore-admin` inside the container.
 
 **Sessions are explicit.** An earlier draft folded session creation into first use, one
 session per MCP connection, on the grounds that an agent will forget to call create. It was
@@ -164,7 +194,7 @@ container for at most the idle timeout.
 
 **Name the exec tool for what it is.** Something like `lore_shell` with a description making
 clear it is a real shell in a sandboxed checkout of the knowledge base, that `/workspace` is
-a git repo, and that landing changes means committing and pushing. The description is where the agent learns
+a copy of the knowledge base with no network, and that changes land when the session is closed, so the agent must not commit or push. The description is where the agent learns
 the workflow.
 
 Alongside the tools, ship the working instructions — what to write, when, where things go —
@@ -205,8 +235,8 @@ error, `{ error: { code, message } }`.
 | Code | Meaning |
 |---|---|
 | 100 | Connection error — could not reach the orchestrator |
-| 101 | Authentication failed, or not permitted (not the session's owner) |
-| 102 | Session not found or expired |
+| 101 | Authentication failed, or not permitted (not the session's owner; Read where Read & write is needed) |
+| 102 | Session or knowledge base not found or expired; also what a person without a grant is told |
 | 103 | Timeout — including a command that hit its timeout inside the sandbox |
 | 104 | Bad request — malformed call |
 

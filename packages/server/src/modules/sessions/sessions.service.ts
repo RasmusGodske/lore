@@ -5,16 +5,19 @@ import { ConfigService } from "../config";
 import { DockerService } from "../docker";
 import { GitRepoService } from "../git";
 import { AuditService } from "../audit";
-import { hashSecret, newSecret, shortId } from "../auth";
-import { TransportError, badRequest, sessionNotFound } from "../api";
+import { shortId, UsersService } from "../auth";
+import { TransportError, badRequest, forbidden, sessionNotFound } from "../api";
 import type { Principal } from "../auth";
+import { AccessService, KnowledgeBasesService } from "../knowledge";
 import { now } from "../database";
 import type { SessionDto, ExecResultDto } from "./dto";
 
 export interface ExecOptions { cwd?: string; timeoutMs?: number; stdin?: Readable }
 
 export const toSessionDto = (r: SessionRecord): SessionDto => ({
-  id: r.id, state: r.state, branch: r.branch, user: r.user_name, user_id: r.user_id, token_label: r.token_label,
+  id: r.id, state: r.state, knowledge_base: r.kb_slug, grant: r.read_only ? "read" : "write", changes: r.changes,
+  unmerged_branch: r.changes === "unmerged" ? r.unmerged_branch : null, commit: r.commit_sha,
+  branch: r.branch, user: r.user_name, user_id: r.user_id, token_label: r.token_label,
   purpose: r.purpose, read_only: !!r.read_only, base_commit: r.base_commit,
   created_at: r.created_at, last_activity_at: r.last_activity_at, closed_at: r.closed_at, close_reason: r.close_reason,
 });
@@ -30,10 +33,10 @@ export class SessionsService {
     private readonly docker: DockerService,
     private readonly git: GitRepoService,
     private readonly audit: AuditService,
+    private readonly access: AccessService,
+    private readonly kbs: KnowledgeBasesService,
+    private readonly users: UsersService,
   ) {}
-
-  /** The session that owns a git token from a remote URL, if any. */
-  byGitToken(plaintext: string): SessionRecord | undefined { return this.repo.byGitToken(plaintext); }
 
   touch(id: string): void { this.repo.touch(id); }
 
@@ -45,25 +48,35 @@ export class SessionsService {
     return toSessionDto(s);
   }
 
+  /** One session, for its owner or an administrator; anyone else gets "not found". */
+  getFor(p: Principal, id: string): SessionDto {
+    const s = this.get(id);
+    if (s.user_id !== p.user.id && !p.user.is_admin) throw new TransportError(102, `session '${id}' not found`, 404);
+    return s;
+  }
+
   list(opts: { all?: boolean; userId?: string } = {}): SessionDto[] {
     return this.repo.list(opts).map(toSessionDto);
   }
 
-  async create(p: Principal, meta: { purpose?: string; read_only?: boolean } = {}): Promise<SessionDto> {
+  async create(p: Principal, meta: { knowledge_base: string; purpose?: string; read_only?: boolean; branch?: string }): Promise<SessionDto> {
+    const kb = this.access.require(p.user, meta.knowledge_base, "read");
+    if (kb.archived_at) throw badRequest(`'${kb.slug}' is archived; nothing can be opened on it`);
+    const readOnly = kb.level === "read" || !!meta.read_only;
+    if (meta.branch) await this.checkFixable(p, kb.slug, meta.branch, kb.level);
     await this.docker.ping();
     const id = shortId(6);
-    const gitToken = newSecret("loreg");
     this.repo.insert({
-      id, branch: `session/${id}`, workspace: this.config.workspacePath(id), git_token_hash: hashSecret(gitToken),
+      id, branch: `session/${id}`, workspace: this.config.workspacePath(id),
       user_id: p.user.id, token_id: p.token.id, created_ip: p.ip, purpose: meta.purpose ?? null,
-      read_only: meta.read_only ? 1 : 0,
+      read_only: readOnly ? 1 : 0, kb_id: kb.id, source_branch: meta.branch ?? null,
     });
     try {
-      const { baseCommit } = await this.git.prepareWorkspace(id, gitToken, p.user.name);
+      const { baseCommit, mainCommit } = await this.git.prepareWorkspace(kb.slug, id, meta.branch ?? "main");
       const containerId = await this.docker.startSandbox(id);
-      this.repo.setState(id, "active", { base_commit: baseCommit, container_id: containerId });
-      this.audit.record({ session_id: id, op: "create", ...this.actor(p), extra: { purpose: meta.purpose, base_commit: baseCommit, read_only: meta.read_only ?? false } });
-      this.log.log(`session ${id} created for ${p.user.name}/${p.token.label}`);
+      this.repo.setState(id, "active", { base_commit: baseCommit, main_at_open: mainCommit, container_id: containerId });
+      this.audit.record({ session_id: id, op: "create", ...this.actor(p), extra: { knowledge_base: kb.slug, purpose: meta.purpose, base_commit: baseCommit, read_only: readOnly, branch: meta.branch } });
+      this.log.log(`session ${id} created for ${p.user.name}/${p.token.label} on ${kb.slug}`);
       return this.get(id);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -72,6 +85,14 @@ export class SessionsService {
       this.git.deleteWorkspace(id);
       throw e instanceof TransportError ? e : new TransportError(100, msg, 502);
     }
+  }
+
+  /** A side branch may be opened by the person whose session it came from, or an admin, who also has write access. */
+  private async checkFixable(p: Principal, slug: string, branch: string, level: string) {
+    const origin = this.repo.byUnmergedBranch(branch);
+    if (!origin || origin.kb_slug !== slug) throw badRequest(`'${branch}' is not a side branch waiting to be fixed in '${slug}'`);
+    if (level !== "write") throw forbidden("fixing a side branch needs Read & write access");
+    if (origin.user_id !== p.user.id && !p.user.is_admin) throw forbidden(`'${branch}' belongs to ${origin.user_name}'s session; only they or an admin may fix it`);
   }
 
   async exec(p: Principal, id: string, command: string, opts: ExecOptions = {}): Promise<ExecResultDto> {
@@ -104,7 +125,7 @@ export class SessionsService {
     return this.get(id);
   }
 
-  /** Idle sessions are torn down; unpushed work is discarded, its shape logged. */
+  /** Sessions idle past the timeout are closed like any other: their changes are committed. */
   async reapIdle(): Promise<number> {
     const cutoff = new Date(Date.now() - this.config.idleTimeoutMs).toISOString();
     const rows = this.repo.idleSince(cutoff);
@@ -112,8 +133,9 @@ export class SessionsService {
       try { await this.teardown(s, "expired", `idle since ${s.last_activity_at}`); }
       catch (e) { this.log.error(`reap of ${s.id} failed: ${String(e)}`); }
     }
-    // Workspaces of failed sessions are kept for inspection, then swept after the same window.
-    for (const s of this.repo.endedBefore(cutoff)) this.git.deleteWorkspace(s.id);
+    // Workspaces of failed sessions are kept for an operator to inspect, for a day.
+    const keep = new Date(Date.now() - 24 * 3_600_000).toISOString();
+    for (const s of this.repo.endedBefore(keep)) this.git.deleteWorkspace(s.id);
     return rows.length;
   }
 
@@ -139,16 +161,58 @@ export class SessionsService {
     }
   }
 
+  /**
+   * End a session: stop its sandbox, commit what it left as the person and land it, then remove the
+   * workspace. If committing fails the workspace stays, the session is marked failed and an operator
+   * can look at it.
+   */
   private async teardown(s: SessionRow, state: "closed" | "expired", reason: string, actor: Record<string, string | undefined> = {}) {
-    const snap = await this.git.snapshot(s.id);
-    this.audit.record({ session_id: s.id, op: state === "closed" ? "close" : "reap", ...actor, extra: { reason, git_status: snap.status, diffstat: snap.diffstat, unpushed: snap.unpushed } });
+    this.audit.record({ session_id: s.id, op: state === "closed" ? "close" : "reap", ...actor, extra: { reason } });
     if (s.container_id) {
       try { await this.docker.removeSandbox(s.container_id); }
       catch (e) { this.log.warn(`failed to remove sandbox of ${s.id}: ${String(e)}`); }
     }
+    try {
+      await this.commit(s);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      this.audit.record({ session_id: s.id, op: "fail", extra: { error: `committing failed: ${msg}` } });
+      this.repo.setChanges(s.id, "failed");
+      this.repo.setState(s.id, "failed", { closed_at: now(), close_reason: `${reason}; committing failed: ${msg}` });
+      this.log.error(`session ${s.id}: committing failed, workspace kept: ${msg}`);
+      return;
+    }
     this.git.deleteWorkspace(s.id);
     this.repo.setState(s.id, state, { closed_at: now(), close_reason: reason });
     this.log.log(`session ${s.id} ${state}: ${reason}`);
+  }
+
+  /** Commit the workspace as the session's person, if they may still write; flag a commit that could not be merged. */
+  private async commit(s: SessionRow) {
+    const kb = s.kb_id ? this.kbs.byId(s.kb_id) : undefined;
+    const user = this.users.byId(s.user_id);
+    if (!kb || !user || s.read_only || !s.base_commit) { this.repo.setChanges(s.id, "none"); return; }
+    if (this.access.levelFor(user, kb) !== "write") {
+      this.audit.record({ session_id: s.id, op: "commit", extra: { result: "discarded", reason: "the person no longer has write access" } });
+      this.repo.setChanges(s.id, "none");
+      return;
+    }
+    const email = user.email ?? `${user.name}@lore.invalid`;
+    const message = (s.purpose?.split("\n")[0].trim() || `Session ${s.id}`).slice(0, 200);
+    const r = await this.git.commitAndLand({ slug: kb.slug, sessionId: s.id, workspace: s.workspace, baseCommit: s.base_commit, mergesMain: s.source_branch ? s.main_at_open ?? undefined : undefined, email, message });
+    if (r.kind === "none") { this.repo.setChanges(s.id, "none"); return; }
+    if (r.kind === "landed") {
+      this.repo.setChanges(s.id, "committed", { commit_sha: r.sha });
+      this.audit.record({ session_id: s.id, op: "commit", extra: { result: "landed", commit: r.sha, author: email } });
+      if (s.source_branch) {
+        await this.git.deleteBranch(kb.slug, s.source_branch);
+        const origin = this.repo.byUnmergedBranch(s.source_branch);
+        if (origin) this.repo.setChanges(origin.id, "fixed");
+      }
+      return;
+    }
+    this.repo.setChanges(s.id, "unmerged", { commit_sha: r.sha, unmerged_branch: r.branch });
+    this.audit.record({ session_id: s.id, op: "unmerged", extra: { branch: r.branch, commit: r.sha, author: email } });
   }
 
   private requireActive(id: string): SessionRow {

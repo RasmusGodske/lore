@@ -1,18 +1,20 @@
 # auth
 
-Hides who a caller is. Users (with an admin flag), the tokens they mint for their agents, and
+Hides who a caller is. Users (with an admin flag, an optional email, a kind of `person` or `machine`, and a disabled time),
+the tokens they mint for their agents, and
 how a request becomes a `Principal` (user, token, client IP): by its bearer token, or, when
 `LORE_AUTH_TRUSTED_HEADER` is configured, by the identity header a trusted proxy sets. The global
 `BearerAuthGuard` runs on every route unless marked `@Public()`; `AdminGuard` narrows a route
 to admins. Also owns the identifier and secret primitives (`shortId`, `newSecret`, `hashSecret`)
-because tokens are the first thing that needed them; sessions reuse them for git tokens.
+because tokens are the first thing that needed them; sessions and knowledge bases reuse them
+for their ids.
 
 Public surface: `AuthModule`, `AuthService`, `TokensService`, `UsersService`, `AdminGuard`,
 `Public`, `CurrentPrincipal`, `clientIp`, the id helpers, and the row types.
 
 An admin may mint a token for any user; that is how a new user receives their first one.
 
-Invariants: a token's plaintext is returned once at creation and never stored; only its hash is.
+Invariants: a disabled user is refused everywhere, whatever credential they present. A token's plaintext is returned once at creation and never stored; only its hash is.
 A revoked token fails authentication immediately.
 
 Trusted header (spec 04): the header is honoured only when the connecting peer, never a

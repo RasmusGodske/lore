@@ -1,6 +1,6 @@
 /**
  * The guide: how lore works, for an agent or a person meeting it for the first time.
- * One text, served three ways (MCP initialize instructions, GET /guide, `lore guide`).
+ * One text, served three ways (MCP initialize instructions, GET /guide, ).
  * It covers the mechanism only. What to write and where is the knowledge repository's own
  * business, kept in that repository by its owners.
  */
@@ -16,38 +16,45 @@ it once. A team that uses lore seriously then writes its own conventions, in its
 types it uses, when to write. After that, those conventions are what to follow; this guide
 only gets you to that point.
 
-## Sessions
+## Knowledge bases and sessions
 
-- Create a session for a task; it gives you /workspace, a clone of the current main on a
-  branch of your own (session/<id>). Nothing you do there is visible to anyone until you push.
-- Run ordinary shell commands in it: rg, cat, ls, sed, awk, jq, python3, git. The sandbox has
-  no network access; everything you need is in the checkout.
-- Close the session when the task is done. Idle sessions are removed after a day, and their
-  unpushed work is discarded.
+- One lore server holds several knowledge bases, and each person has a grant on some of them:
+  Read, or Read & write. Call lore_knowledge_bases first: it lists the ones you can reach with
+  their slug, a description of what each holds, and your grant. Always name the knowledge base
+  when you open a session; lore never guesses.
+- Create a session for a task (lore_session_create, with the knowledge base's slug and a
+  one-line purpose). It gives you /workspace: a copy of the knowledge base as it is now. What
+  you do there is invisible to others until the session ends.
+- Run ordinary shell commands in it: rg, cat, ls, sed, awk, jq, python3, git for reading
+  history. The sandbox has no network at all; everything you need is in the checkout.
+- With only Read, a session reads but never changes the knowledge base.
 
 ## Reading
 
 Start with index.md at the root, then the index.md of the directory you need. Index files are
 the map; read documents only when the map points at them. Search with rg before assuming
-something is not there. The repository may keep its own conventions in a file such as
+something is not there. The knowledge base may keep its own conventions in a file such as
 AGENTS.md or CONTRIBUTING.md; if it does, read that before writing.
 
 ## Writing and landing
 
-Edit files with ordinary tools, then land the change with git:
+You only edit files. Do not run git add, commit or push; there is nothing to push to, and
+lore does it for you. When you close the session (lore_session_close), or after 30 minutes
+without a command, lore commits everything that changed in /workspace, in the name and with
+the email of the person you act for, with your purpose as the commit message, and lands it on
+the knowledge base's main. There is no review step; mistakes are corrected by a later change,
+and git history keeps everything. lore never judges content.
 
-    git add -A && git commit -m "what you concluded" && git push origin HEAD
+If someone else changed the same lines in the meantime, your commit cannot be merged. Nothing
+is lost and main is not touched: the commit is kept on a side branch, unmerged/<session>, the
+closed session says so, and the person and the administrators are told. To fix it, open a new
+session on that knowledge base with branch set to unmerged/<session>. /workspace then holds
+your commit; merge the current main into it with git (git merge origin/main, resolve the conflict
+markers in the files), leave the files as they should be, and close the session. When that
+lands, the side branch is removed.
 
-An accepted push lands on main immediately. There is no review step; mistakes are corrected
-by a later change, and git history keeps everything. The server enforces only the branch
-rules: you can push only your own session branch, only fast-forward, and only commits that
-already contain the current main. It never judges content.
-
-If the push is rejected because main moved:
-
-    git fetch origin && git merge origin/main
-
-resolve any conflict markers in the files, commit, and push again. Never rebase or force-push.
+An app acts only as its person, and lore checks the person's access on every call. If the
+person's access is removed, what a session has changed is discarded when it ends.
 
 ## The format
 
@@ -73,6 +80,7 @@ with the shell (heredocs, \`tee\`); for something large, split it into several c
 ## Audit
 
 Every command, its exit code, and its output are recorded per session, together with who ran
-it and from where. Anyone with access can read any session's log; only the session's owner or
-an admin can run commands in it or close it.
+it and from where, and so is the commit it ended in. A person sees their own sessions;
+administrators see all of them. Only a session's owner or an administrator can run commands in it
+or close it.
 `;
