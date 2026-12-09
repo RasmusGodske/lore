@@ -15,6 +15,7 @@ export const SessionSchema = z.object({
   branch: z.string(),
   user: z.string().describe("Name of the user who created the session"),
   user_id: z.string(),
+  user_email: z.string().describe("Who the session belongs to: their email, or the name of a machine account"),
   token_label: z.string(),
   purpose: z.string().nullable(),
   read_only: z.boolean(),
@@ -74,7 +75,7 @@ export class SearchSessionsQueryDto extends zodDto(z.object({
   per_page: z.coerce.number().int().min(1).max(100).default(25),
 })) {}
 
-export class SessionRowDto extends zodDto(SessionSchema.extend({ user_email: z.string().describe("Who the session belongs to") })) {}
+export class SessionRowDto extends zodDto(SessionSchema) {}
 export class SessionPageDto extends zodDto(z.object({ items: z.array(SessionRowDto.schema), total: z.number() })) {}
 
 export class EventsQueryDto extends zodDto(z.object({ page: z.coerce.number().int().min(1).default(1), per_page: z.coerce.number().int().min(1).max(100).default(25) })) {}

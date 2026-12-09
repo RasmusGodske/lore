@@ -19,7 +19,7 @@ export interface ExecOptions { cwd?: string; timeoutMs?: number; stdin?: Readabl
 export const toSessionDto = (r: SessionRecord): SessionDto => ({
   id: r.id, state: r.state, knowledge_base: r.kb_slug, grant: r.read_only ? "read" : "write", changes: r.changes,
   unmerged_branch: r.changes === "unmerged" ? r.unmerged_branch : null, commit: r.commit_sha,
-  branch: r.branch, user: r.user_name, user_id: r.user_id, token_label: r.token_label,
+  branch: r.branch, user: r.user_name, user_id: r.user_id, user_email: r.user_email ?? r.user_name, token_label: r.token_label,
   purpose: r.purpose, read_only: !!r.read_only, base_commit: r.base_commit,
   created_at: r.created_at, last_activity_at: r.last_activity_at, closed_at: r.closed_at, close_reason: r.close_reason,
 });
@@ -63,7 +63,7 @@ export class SessionsService {
   search(p: Principal, f: { scope: "mine" | "all"; person?: string; state?: "open" | "closed"; kb?: string; changes?: string; from?: string; to?: string; page: number; perPage: number }) {
     const all = f.scope === "all" && !!p.user.is_admin;
     const r = this.repo.search({ ...f, userId: all ? undefined : p.user.id, person: all ? f.person : undefined });
-    return { items: r.items.map((x) => ({ ...toSessionDto(x), user_email: x.user_email ?? x.user_name })), total: r.total };
+    return { items: r.items.map(toSessionDto), total: r.total };
   }
 
   list(opts: { all?: boolean; userId?: string } = {}): SessionDto[] {

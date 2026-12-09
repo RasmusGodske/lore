@@ -1,7 +1,8 @@
 /**
  * Subject: the in-place upgrade from a server of the first version (migration/README.md): history, people, tokens and
- * an open session's work survive. Tier: stack-adjacent: it needs Docker and the images lore-v1-server:test and
- * lore-v1-sandbox:test (see dev/make-v1-data.sh); it makes real first-version data, then starts THIS version on it.
+ * an open session's work survive. Tier: stack-adjacent: it starts THIS version on a copy of real first-version data, made by
+ * running the first version (dev/ensure-v1-fixture.sh does that before the stack tests; it needs Docker and the images
+ * lore-v1-server:test and lore-v1-sandbox:test, described in dev/make-v1-data.sh).
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -15,13 +16,12 @@ const stack = stackTier();
 const PORT = 8592;
 const url = `http://localhost:${PORT}`;
 const dist = path.resolve(__dirname, "../../../dist/main.js");
-const script = path.resolve(__dirname, "../../../../../dev/make-v1-data.sh");
+const fixtureDir = process.env.LORE_V1_FIXTURE ?? "/tmp/lore-v1-fixture";
 const sh = (cmd: string, args: string[], opts: object = {}) => execFileSync(cmd, args, { encoding: "utf8", ...opts }).trim();
 const git = (repo: string, ...a: string[]) => sh("git", ["-c", "safe.directory=*", "--git-dir", repo, ...a]);
 
 describe("upgrading a first-version server in place", { skip: stack ? false : skipReason }, async () => {
-  const haveImages = (() => { try { execFileSync("docker", ["image", "inspect", "lore-v1-server:test", "lore-v1-sandbox:test"], { stdio: "ignore" }); return true; } catch { return false; } })();
-  if (stack && (!haveImages || !fs.existsSync(dist))) { it("needs the first-version images (dev/make-v1-data.sh) and a build", { skip: true }, () => undefined); return; }
+  if (stack && (!fs.existsSync(`${fixtureDir}.fixture.json`) || !fs.existsSync(dist))) { it("needs the first-version fixture (dev/ensure-v1-fixture.sh) and a build", { skip: true }, () => undefined); return; }
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "lore-upgrade-"));
   const data = path.join(root, "data");
@@ -39,8 +39,9 @@ describe("upgrading a first-version server in place", { skip: stack ? false : sk
   const call = async (token: string, p: string) => { const r = await fetch(url + p, { headers: { authorization: `Bearer ${token}` } }); const t = await r.text(); let j: any = null; try { j = JSON.parse(t); } catch { /* */ } return { status: r.status, json: j, text: t }; };
 
   before(async () => {
-    execFileSync("bash", [script, data], { env: { ...process.env, V1_PORT: "8471" }, stdio: "ignore" });
-    fx = JSON.parse(fs.readFileSync(`${data}.fixture.json`, "utf8"));
+    fs.mkdirSync(root, { recursive: true });
+    sh("sudo", ["cp", "-a", fixtureDir, data]); // the fixture belongs to root (the first version ran in a container); work on a copy
+    fx = JSON.parse(fs.readFileSync(`${fixtureDir}.fixture.json`, "utf8"));
     sh("sudo", ["chown", "-R", `${process.getuid!()}:${process.getgid!()}`, data]);
     await start();
   });

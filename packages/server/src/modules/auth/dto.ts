@@ -85,3 +85,8 @@ export class TrustedHeaderDto extends zodDto(z.object({
   enabled: z.boolean(), header: z.string().nullable(), proxies: z.array(z.string()).describe("The addresses allowed to set it"),
   env_names: z.array(z.string()).describe("The environment variables that control it; it cannot be changed in the UI"),
 })) {}
+
+export class MachineCreatedDto extends zodDto(z.object({
+  user: UserSchema,
+  token: TokenSchema.extend({ token: z.string().describe("The plaintext token. Shown once; lore keeps only a hash.") }),
+})) {}

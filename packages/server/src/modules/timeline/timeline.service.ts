@@ -11,6 +11,16 @@ export const GROUPS: Record<string, TimelineKind[]> = {
   backups: ["backup", "backup-failed"],
 };
 
+/** A backup's record is JSON; the log says it in words. */
+function readable(kind: string, detail: string | null): string | null {
+  if (kind !== "backup" || !detail) return detail;
+  try {
+    const d = JSON.parse(detail) as { key: string; bytes: number; knowledge_bases: number };
+    const size = d.bytes < 1048576 ? `${Math.round(d.bytes / 1024)} KB` : `${(d.bytes / 1048576).toFixed(1)} MB`;
+    return `${d.key.split("/").pop()} (${size}, ${d.knowledge_bases} knowledge base${d.knowledge_bases === 1 ? "" : "s"})`;
+  } catch { return detail; }
+}
+
 export interface TimelineQuery { group?: string; person?: string; kb?: string; from?: string; to?: string; page: number; per_page: number }
 
 /**
@@ -50,6 +60,6 @@ export class TimelineService {
     const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const total = (this.db.conn.prepare(`SELECT COUNT(*) AS n FROM (${TimelineService.SOURCE}) ${w}`).get(...params) as { n: number }).n;
     const rows = this.db.conn.prepare(`SELECT * FROM (${TimelineService.SOURCE}) ${w} ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?`).all(...params, q.per_page, (q.page - 1) * q.per_page) as unknown as (Omit<TimelineEntry, "knowledge_base" | "ok"> & { kb: string | null; ok: number })[];
-    return { total, items: rows.map(({ kb, ok, ...r }) => ({ ...r, knowledge_base: kb, ok: !!ok })) };
+    return { total, items: rows.map(({ kb, ok, ...r }) => ({ ...r, detail: readable(r.kind, r.detail), knowledge_base: kb, ok: !!ok })) };
   }
 }
