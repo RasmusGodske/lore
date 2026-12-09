@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { zodDto } from "../api";
 
-export const SessionStateSchema = z.enum(["created", "active", "closed", "expired", "failed"]);
+export const SessionStateSchema = z.enum(["created", "active", "closing", "closed", "expired", "failed"]);
 export const SessionChangesSchema = z.enum(["open", "committed", "none", "unmerged", "fixed", "failed"]);
 
 export const SessionSchema = z.object({

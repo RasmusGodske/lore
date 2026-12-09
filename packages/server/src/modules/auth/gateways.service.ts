@@ -5,7 +5,7 @@ import { badRequest } from "../api";
 import { discover, reach } from "./discovery";
 import { shortId } from "./ids";
 
-export interface Gateway { id: string; name: string; issuer: string; audience: string; email_claim: string; internal_address: string | null; enabled: number; created_at: string }
+export interface Gateway { id: string; name: string; issuer: string; audience: string; email_claim: string; internal_address: string | null; enabled: number; created_at: string; trust_unverified_email: number }
 
 export type GatewayVerdict =
   | { ok: true; gateway: Gateway; email: string }
@@ -28,19 +28,19 @@ export class GatewaysService {
   list(): Gateway[] { return this.db.conn.prepare("SELECT * FROM gateways ORDER BY created_at").all() as unknown as Gateway[]; }
   get(id: string): Gateway | undefined { return this.db.conn.prepare("SELECT * FROM gateways WHERE id = ?").get(id) as unknown as Gateway | undefined; }
 
-  create(i: { name: string; issuer: string; audience: string; email_claim?: string; internal_address?: string | null; enabled?: boolean }): Gateway {
+  create(i: { name: string; issuer: string; audience: string; email_claim?: string; internal_address?: string | null; enabled?: boolean; trust_unverified_email?: boolean }): Gateway {
     const id = shortId(8);
-    this.db.conn.prepare("INSERT INTO gateways (id, name, issuer, audience, email_claim, internal_address, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, i.name, i.issuer.replace(/\/+$/, ""), i.audience, i.email_claim || "email", i.internal_address ?? null, i.enabled === false ? 0 : 1, now());
+    this.db.conn.prepare("INSERT INTO gateways (id, name, issuer, audience, email_claim, internal_address, enabled, trust_unverified_email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, i.name, i.issuer.replace(/\/+$/, ""), i.audience, i.email_claim || "email", i.internal_address ?? null, i.enabled === false ? 0 : 1, i.trust_unverified_email ? 1 : 0, now());
     return this.get(id)!;
   }
 
-  update(id: string, p: Partial<{ name: string; issuer: string; audience: string; email_claim: string; internal_address: string | null; enabled: boolean }>): Gateway {
+  update(id: string, p: Partial<{ name: string; issuer: string; audience: string; email_claim: string; internal_address: string | null; enabled: boolean; trust_unverified_email: boolean }>): Gateway {
     const g = this.get(id);
     if (!g) throw badRequest(`no gateway '${id}'`);
-    this.db.conn.prepare("UPDATE gateways SET name = ?, issuer = ?, audience = ?, email_claim = ?, internal_address = ?, enabled = ? WHERE id = ?").run(
+    this.db.conn.prepare("UPDATE gateways SET name = ?, issuer = ?, audience = ?, email_claim = ?, internal_address = ?, enabled = ?, trust_unverified_email = ? WHERE id = ?").run(
       p.name ?? g.name, (p.issuer ?? g.issuer).replace(/\/+$/, ""), p.audience ?? g.audience, p.email_claim ?? g.email_claim,
-      p.internal_address === undefined ? g.internal_address : p.internal_address, (p.enabled ?? !!g.enabled) ? 1 : 0, id);
+      p.internal_address === undefined ? g.internal_address : p.internal_address, (p.enabled ?? !!g.enabled) ? 1 : 0, (p.trust_unverified_email ?? !!g.trust_unverified_email) ? 1 : 0, id);
     this.keys.delete(id);
     return this.get(id)!;
   }
@@ -62,16 +62,22 @@ export class GatewaysService {
   async verify(token: string): Promise<GatewayVerdict> {
     let claims;
     try { claims = decodeJwt(token); } catch { return { ok: false, reason: "not a token" }; }
-    const gateway = this.list().find((g) => g.enabled && g.issuer === String(claims.iss ?? "").replace(/\/+$/, ""));
-    if (!gateway) return { ok: false, reason: "the token's issuer is not one of this server's gateways" };
-    try {
-      const keys = await this.keysFor(gateway);
-      const { payload } = await jwtVerify(token, keys, { issuer: [gateway.issuer, `${gateway.issuer}/`], audience: gateway.audience, clockTolerance: 30 });
-      const email = payload[gateway.email_claim];
-      if (typeof email !== "string" || !email.trim()) return { ok: false, reason: `the token has no ${gateway.email_claim} claim` };
-      if (payload.email_verified === false) return { ok: false, reason: "the provider has not verified the address" };
-      return { ok: true, gateway, email: email.trim().toLowerCase() };
-    } catch (e) { return { ok: false, reason: e instanceof Error ? e.message : String(e) }; }
+    const matching = this.list().filter((g) => g.enabled && g.issuer === String(claims.iss ?? "").replace(/\/+$/, ""));
+    if (!matching.length) return { ok: false, reason: "the token's issuer is not one of this server's gateways" };
+    let last = "no gateway accepted the token";
+    // Two gateways may share an issuer and differ in audience: the token belongs to whichever one it verifies against.
+    for (const gateway of matching) {
+      try {
+        const keys = await this.keysFor(gateway);
+        const { payload } = await jwtVerify(token, keys, { issuer: [gateway.issuer, `${gateway.issuer}/`], audience: gateway.audience, clockTolerance: 30 });
+        const email = payload[gateway.email_claim];
+        if (typeof email !== "string" || !email.trim()) { last = `the token has no ${gateway.email_claim} claim`; continue; }
+        // The address is the identity, so the provider must say it is verified (absent counts as not verified) unless the gateway is told to trust it.
+        if (payload.email_verified !== true && !(gateway.trust_unverified_email && payload.email_verified === undefined)) { last = "the provider has not verified the address"; continue; }
+        return { ok: true, gateway, email: email.trim().toLowerCase() };
+      } catch (e) { last = e instanceof Error ? e.message : String(e); }
+    }
+    return { ok: false, reason: last };
   }
 
   private async keysFor(g: Gateway): Promise<JWTVerifyGetKey> {

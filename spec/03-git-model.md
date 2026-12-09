@@ -106,15 +106,14 @@ someone to read both sides, which is something a person or an agent does well fo
 
 1. Create a session with `branch: unmerged/<session>`. Only the owner of the original session
    or an administrator may, and it needs write access to the knowledge base.
-2. The workspace starts from that branch, so it holds the original change. The current `main`
-   is available as `origin/main`; the agent runs `git merge origin/main`, resolves the
-   conflict markers in the files, and leaves the files as they should be. It does not need
-   to commit; lore does.
-3. On close, lore builds the fix commit as before. Because the agent merged `main` as it
-   was when the fix session opened, the fix commit gets that `main` as its **second parent**,
-   so the landing knows the fix already includes everything up to there. If `main` moved
-   again since, the landing merges again and may conflict again; the new commit then waits on
-   `unmerged/<fix session>`.
+2. lore itself prepares the workspace: the side branch's commit with **the current `main` merged
+   into it** (a merge of the two trees, made in memory; the workspace starts at the result, whose
+   parents are the branch and that `main`). Where the two disagree, the files carry conflict markers.
+   The agent reads both sides, leaves the files as they should be, and does not run git; lore commits.
+   Because lore, not the agent, did the merge, a fix can never silently drop what `main` has gained.
+3. On close, lore builds the fix commit like any other: one parent, the commit the workspace
+   started from, and landing merges it with `main` as it is now. If `main` moved again in the
+   meantime on the same lines, the new commit waits on `unmerged/<fix session>`.
 4. When the fix lands on `main`, lore **deletes the side branch** and sets the original
    session's `changes` to `fixed`.
 

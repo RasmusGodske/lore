@@ -7,6 +7,7 @@ export class MethodDto extends zodDto(z.object({
   id: z.string(), kind: MethodKindSchema, name: z.string(), issuer: z.string(), client_id: z.string(),
   internal_address: z.string().nullable(),
   enabled: z.boolean(),
+  trust_unverified_email: z.boolean(),
   from_env: z.boolean().describe("Set in the environment: usable here, not editable"),
   client_secret_set: z.boolean(), needs_reentry: z.boolean().describe("The saved client secret cannot be opened with this server's key"),
   last_success_at: z.string().nullable().describe("The last successful sign-in with this method; null shows as 'No sign-in yet'"),
@@ -23,6 +24,7 @@ export class CreateMethodDto extends zodDto(z.object({
   client_secret: z.string().min(1).max(1000),
   internal_address: z.string().url().optional().describe("Where this server reaches the provider, if that differs from the issuer address"),
   enabled: z.boolean().default(false),
+  trust_unverified_email: z.boolean().default(false).describe("Accept an address this provider does not mark as verified. Leave off unless the provider is known to verify addresses without saying so"),
 })) {}
 
 export class UpdateMethodDto extends zodDto(z.object({
@@ -32,6 +34,7 @@ export class UpdateMethodDto extends zodDto(z.object({
   client_secret: z.string().min(1).max(1000).optional().describe("Replaces the saved secret; the old one is never shown"),
   internal_address: z.string().url().nullable().optional(),
   enabled: z.boolean().optional(),
+  trust_unverified_email: z.boolean().optional(),
 })) {}
 
 export class CheckMethodDto extends zodDto(z.object({

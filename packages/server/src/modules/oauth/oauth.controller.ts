@@ -5,7 +5,9 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { AdminGuard, AppsService, CurrentPrincipal, TokensService, UsersService, WebSessionsService } from "../auth";
 import type { Principal } from "../auth";
-import { Public, forbidden, TransportError } from "../api";
+import { Public, RateLimiter, forbidden, tooMany, TransportError } from "../api";
+import { SettingsService } from "../settings";
+import { clientIp, readSessionCookie } from "../auth";
 import { AccessService } from "../knowledge";
 import { SigninService } from "../signin";
 import { MethodsService } from "../signin";
@@ -27,7 +29,7 @@ export class OauthController {
   constructor(
     private readonly apps: AppsService, private readonly pending: PendingRequests, private readonly signin: SigninService,
     private readonly web: WebSessionsService, private readonly access: AccessService, private readonly methods: MethodsService,
-    private readonly tokens: TokensService, private readonly users: UsersService,
+    private readonly tokens: TokensService, private readonly users: UsersService, private readonly limiter: RateLimiter, private readonly settings: SettingsService,
   ) {}
 
   /** A person's connected apps, and the tokens an earlier version issued to them, which keep working until disconnected. */
@@ -73,13 +75,15 @@ export class OauthController {
   @Public() @ApiExcludeEndpoint()
   @Post("oauth/register")
   @HttpCode(201)
-  register(@Body() body: Record<string, unknown>, @Res() res: Response) {
+  register(@Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response) {
+    if (!this.settings.get<boolean>("oauth.registration_enabled")) return oauthError(res, 403, "access_denied", "this server does not let new apps register themselves");
+    if (!this.limiter.hit(`oauth-register:${clientIp(req)}`, 10, 3_600_000)) return oauthError(res, 429, "temporarily_unavailable", "too many registrations from this address; try again later");
     const parsed = z.object({
       client_name: z.string().trim().min(1).max(100).default("An app"),
       redirect_uris: z.array(z.string().max(500)).min(1).max(10),
     }).safeParse(body);
     if (!parsed.success || !parsed.data.redirect_uris.every(validRedirectUri)) return oauthError(res, 400, "invalid_redirect_uri", "redirect_uris must be https, a loopback address, or an app's own scheme, without a fragment");
-    if (this.apps.clientCount() >= 2000) return oauthError(res, 429, "temporarily_unavailable", "too many registered apps");
+    if (this.apps.clientCount() >= 20_000) return oauthError(res, 429, "temporarily_unavailable", "too many registered apps");
     const c = this.apps.registerClient(parsed.data.client_name, parsed.data.redirect_uris);
     res.status(201).set("Cache-Control", "no-store").json({
       client_id: c.id, client_name: c.name, redirect_uris: c.redirect_uris, token_endpoint_auth_method: "none",
@@ -90,13 +94,14 @@ export class OauthController {
   @Public() @ApiExcludeEndpoint()
   @Get("oauth/authorize")
   authorize(@Query() q: Record<string, string | undefined>, @Req() req: Request, @Res() res: Response) {
+    if (!this.limiter.hit(`oauth-authorize:${clientIp(req)}`, 60, 60_000)) return oauthError(res, 429, "temporarily_unavailable", "too many requests");
     const client = q.client_id ? this.apps.client(q.client_id) : undefined;
     // Until the client and its redirect address check out, nothing is redirected: an error page, not a bounce.
     if (!client || !q.redirect_uri || !client.redirect_uris.includes(q.redirect_uri)) return oauthError(res, 400, "invalid_request", "unknown client or redirect_uri");
     const back = (error: string, description: string) => res.redirect(302, redirectWith(q.redirect_uri!, { error, error_description: description, state: q.state ?? null }));
     if (q.response_type !== "code") return back("unsupported_response_type", "only response_type=code");
     if (!q.code_challenge || q.code_challenge_method !== "S256") return back("invalid_request", "PKCE with code_challenge_method=S256 is required");
-    const cookie = cookieOf(req, "lore_session");
+    const cookie = readSessionCookie(req.headers.cookie);
     const userId = cookie ? this.web.userIdFor(cookie) : undefined;
     if (!userId) return res.redirect(302, `/signin?${new URLSearchParams({ return: req.originalUrl })}`);
     const p = this.pending.add({ clientId: client.id, redirectUri: q.redirect_uri, challenge: q.code_challenge, state: q.state ?? null, userId });
@@ -113,7 +118,7 @@ export class OauthController {
     const client = this.apps.client(r.clientId)!;
     const methodId = this.web.lastMethod(p.user.id);
     return {
-      app: client.name, returns_to: new URL(r.redirectUri).host || new URL(r.redirectUri).protocol, person: p.user.email ?? p.user.name,
+      app: client.name, registered_at: client.created_at, redirect_uri: r.redirectUri, verified: false, returns_to: new URL(r.redirectUri).host || new URL(r.redirectUri).protocol, person: p.user.email ?? p.user.name,
       signed_in_with: (methodId && this.methods.get(methodId)?.name) || null,
       access: this.access.reachable(p.user).filter((k) => k.grant && !k.archived_at).map((k) => ({ slug: k.slug, name: k.name, grant: k.grant! })),
     };
@@ -124,10 +129,10 @@ export class OauthController {
   @ZodResponse({ status: 200, type: RedirectDto })
   @Post("oauth/requests/:id/decision")
   decide(@CurrentPrincipal() p: Principal, @Param("id") id: string, @Body() body: DecisionDto) {
+    if (p.user.kind !== "person" || p.via !== "web") throw forbidden("only a person signed in with a browser can connect an app");
     const r = this.pending.get(id);
     if (!r || r.userId !== p.user.id) throw new TransportError(102, "this connection request has expired; start again from the app", 404);
     this.pending.take(id);
-    if (p.user.kind !== "person") throw forbidden("only a person signed in with a browser can connect an app");
     if (!body.allow) return { redirect_to: redirectWith(r.redirectUri, { error: "access_denied", state: r.state }) };
     const grant = this.apps.grantFor(p.user.id, r.clientId);
     return { redirect_to: redirectWith(r.redirectUri, { code: this.apps.issueCode(grant.id, r.redirectUri, r.challenge), state: r.state }) };
@@ -136,7 +141,8 @@ export class OauthController {
   @Public() @ApiExcludeEndpoint()
   @Post("oauth/token")
   @HttpCode(200)
-  token(@Body() b: Record<string, string | undefined>, @Res() res: Response) {
+  token(@Body() b: Record<string, string | undefined>, @Req() req: Request, @Res() res: Response) {
+    if (!this.limiter.hit(`oauth-token:${clientIp(req)}`, 60, 60_000)) return oauthError(res, 429, "slow_down", "too many requests; slow down");
     res.set("Cache-Control", "no-store").set("Pragma", "no-cache");
     const reply = (t: { access_token: string; refresh_token: string; expires_in: number }) => res.json({ ...t, token_type: "Bearer", scope: "lore" });
     if (b.grant_type === "authorization_code") {
@@ -159,7 +165,8 @@ export class OauthController {
   @Public() @ApiExcludeEndpoint()
   @Post("oauth/revoke")
   @HttpCode(200)
-  revoke(@Body() b: Record<string, string | undefined>, @Res() res: Response) {
+  revoke(@Body() b: Record<string, string | undefined>, @Req() req: Request, @Res() res: Response) {
+    if (!this.limiter.hit(`oauth-token:${clientIp(req)}`, 60, 60_000)) return oauthError(res, 429, "slow_down", "too many requests; slow down");
     if (b.token) this.apps.revokeToken(b.token);
     res.status(200).end();
   }

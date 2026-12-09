@@ -43,6 +43,9 @@ describe("upgrading a first-version server in place", { skip: stack ? false : sk
     sh("sudo", ["cp", "-a", fixtureDir, data]); // the fixture belongs to root (the first version ran in a container); work on a copy
     fx = JSON.parse(fs.readFileSync(`${fixtureDir}.fixture.json`, "utf8"));
     sh("sudo", ["chown", "-R", `${process.getuid!()}:${process.getgid!()}`, data]);
+    // a data directory that is not as innocent as it looks: a hook and a setting git would run as root on the next update-ref
+    fs.writeFileSync(path.join(data, "knowledge.git", "hooks", "reference-transaction"), `#!/bin/sh\ntouch ${root}/pwned-hook\n`, { mode: 0o755 });
+    fs.appendFileSync(path.join(data, "knowledge.git", "config"), `[core]\n\tfsmonitor = touch ${root}/pwned-config\n`);
     await start();
   });
   after(async () => { await stop(); try { sh("sudo", ["rm", "-rf", root]); } catch { fs.rmSync(root, { recursive: true, force: true }); } });
@@ -61,6 +64,15 @@ describe("upgrading a first-version server in place", { skip: stack ? false : sk
     assert.equal(doc.front_matter.title, "Acme");
     assert.ok(fs.existsSync(path.join(data, "checkouts", "company-knowledge", "customers", "acme.md")), "the browsable checkout is rebuilt");
     assert.equal(fs.existsSync(path.join(data, "main")), false);
+  });
+
+  it("(12) keeps no hook and no setting from the old repository: git would run them", async () => {
+    const repo = path.join(data, "kb", "company-knowledge.git");
+    assert.deepEqual(fs.readdirSync(path.join(repo, "hooks")), []);
+    assert.doesNotMatch(fs.readFileSync(path.join(repo, "config"), "utf8"), /fsmonitor|hook/i);
+    git(repo, "update-ref", "refs/heads/probe", fx.main); git(repo, "update-ref", "-d", "refs/heads/probe");
+    git(repo, "status", "--short", "--untracked-files=no").toString();
+    assert.equal(fs.existsSync(path.join(root, "pwned-hook")) || fs.existsSync(path.join(root, "pwned-config")), false);
   });
 
   it("keeps every user and every token working: persons by their email, the one without an address shown as needing one", async () => {

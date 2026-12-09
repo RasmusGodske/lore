@@ -4,7 +4,7 @@ import { ZodResponse } from "nestjs-zod";
 import { parse as parseYaml } from "yaml";
 import { CurrentPrincipal } from "../auth";
 import type { Principal } from "../auth";
-import { badRequest, TransportError } from "../api";
+import { AppAllowed, badRequest, TransportError } from "../api";
 import { GitRepoService } from "../git";
 import { AccessService } from "./access.service";
 import { CommitDto, DiffDto, DocumentDto, ContentQueryDto, DiffQueryDto, TreeEntryDto } from "./dto";
@@ -25,6 +25,7 @@ export function splitFrontMatter(text: string): { front_matter: Record<string, u
 /** Reading a knowledge base's files, as the web UI shows them: folders and files, a document with its front matter, a file's history and what each commit changed. Read access is enough. */
 @ApiTags("browsing")
 @ApiBearerAuth()
+@AppAllowed()
 @Controller("knowledge-bases/:slug")
 export class ContentController {
   constructor(private readonly access: AccessService, private readonly git: GitRepoService) {}

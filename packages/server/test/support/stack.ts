@@ -25,7 +25,11 @@ export const skipReason = "stack tier: set LORE_TEST_URL and LORE_TEST_ADMIN_TOK
 
 export interface Reply { status: number; json: any; text: string }
 
+/** A made-up client address (documentation range), so tests that share one server do not share rate-limit buckets. */
+export const fakeIp = () => `203.0.113.${1 + Math.floor(Math.random() * 253)}`;
+
 export class Api {
+  readonly ip = fakeIp();
   constructor(readonly url: string, readonly token: string) {}
 
   async call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, raw?: Buffer): Promise<Reply> {
@@ -33,6 +37,7 @@ export class Api {
       method,
       headers: {
         authorization: `Bearer ${this.token}`,
+        "x-forwarded-for": this.ip,
         ...(body !== undefined ? { "content-type": "application/json" } : {}),
         ...(raw ? { "content-type": "application/octet-stream" } : {}),
         ...headers,

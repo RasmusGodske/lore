@@ -28,7 +28,8 @@ const header = (jar: Map<string, string>) => [...jar].map(([k, v]) => `${k}=${v}
 
 /** Start at `startPath` on lore, sign in at the provider as `email`, and return what lore's callback answered. */
 export async function signInAs(lore: string, startPath: string, email: string, opts: { cookie?: string; withoutBinding?: boolean } = {}): Promise<Landing & { callbackUrl: string }> {
-  const start = await fetch(lore + startPath, { redirect: "manual", headers: opts.cookie ? { cookie: `lore_session=${opts.cookie}` } : {} });
+  const ip = `203.0.113.${1 + Math.floor(Math.random() * 253)}`; // its own client address: sign-ins are rate limited per address
+  const start = await fetch(lore + startPath, { redirect: "manual", headers: { "x-forwarded-for": ip, ...(opts.cookie ? { cookie: `lore_session=${opts.cookie}` } : {}) } });
   const binding = start.headers.getSetCookie().find((c) => c.startsWith("lore_login="))?.split(";")[0] ?? "";
   const toProvider = start.headers.get("location");
   if (start.status !== 302 || !toProvider) throw new Error(`start did not redirect: ${start.status} ${await start.text()}`);
@@ -59,7 +60,7 @@ export async function signInAs(lore: string, startPath: string, email: string, o
     next = r.headers.get("location");
   }
   if (!next || !next.startsWith(lore)) throw new Error(`the provider did not send us back to lore: ${next}`);
-  const back = await fetch(next, { redirect: "manual", headers: binding && !opts.withoutBinding ? { cookie: binding } : {} });
+  const back = await fetch(next, { redirect: "manual", headers: { "x-forwarded-for": ip, ...(binding && !opts.withoutBinding ? { cookie: binding } : {}) } });
   const sc = back.headers.getSetCookie().find((c) => c.startsWith("lore_session="));
   return { status: back.status, location: back.headers.get("location") ?? "", cookie: sc ? sc.split(";")[0].slice("lore_session=".length) : null, callbackUrl: next, binding };
 }

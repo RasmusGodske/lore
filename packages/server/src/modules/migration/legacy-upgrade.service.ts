@@ -76,7 +76,11 @@ export class LegacyUpgradeService {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     if (fs.existsSync(target)) throw new Error(`${target} already exists next to the old repository ${this.legacyRepo}; refusing to guess which is right`);
     fs.renameSync(this.legacyRepo, target);
-    for (const hook of ["pre-receive", "post-receive"]) fs.rmSync(path.join(target, "hooks", hook), { force: true }); // nothing pushes any more
+    // Nothing pushes any more, and the orchestrator runs git in this repository as root: keep none of the old hooks and none of the old
+    // configuration (a hook, or a setting such as core.fsmonitor, would run); write the known set, as for a new knowledge base.
+    fs.rmSync(path.join(target, "hooks"), { recursive: true, force: true });
+    fs.mkdirSync(path.join(target, "hooks"));
+    fs.writeFileSync(path.join(target, "config"), "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n[receive]\n\tdenyDeletes = true\n");
     fs.rmSync(path.join(this.config.dataDir, "main"), { recursive: true, force: true }); // the old browsable checkout; checkouts/<slug> replaces it
 
     const users = (conn.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;

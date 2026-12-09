@@ -8,6 +8,8 @@ import type { DatabaseSync } from "node:sqlite";
 const run = promisify(execFile);
 const git = (args: string[], cwd?: string) => run("git", ["-c", "safe.directory=*", ...args], { cwd, maxBuffer: 64 * 1024 * 1024 });
 
+const SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
 export interface Manifest { format: 1; created_at: string; lore_version: string; knowledge_bases: { slug: string; main: string | null }[] }
 
 /**
@@ -46,9 +48,22 @@ export async function restoreArchive(o: { archive: string; dataDir: string; forc
   if (fs.existsSync(path.join(o.dataDir, "lore.db")) && !o.force) throw new Error(`${o.dataDir} already holds a lore database; restore into an empty directory, or pass --force to replace it`);
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), "lore-restore-"));
   try {
-    await run("tar", ["-xzf", o.archive, "-C", stage]);
+    // The archive comes from a bucket other people's keys may write to: look at every member before extracting any.
+    const listing = (await run("tar", ["-tvzf", o.archive], { maxBuffer: 64 * 1024 * 1024 })).stdout.split("\n").filter(Boolean);
+    for (const line of listing) {
+      const type = line[0];
+      const name = line.split(/\s+/).slice(5).join(" ").replace(/ -> .*$/, "");
+      if (type !== "-" && type !== "d") throw new Error(`the archive holds something that is neither a file nor a folder (${line.slice(0, 80)}); refusing to restore it`);
+      if (path.isAbsolute(name) || name.split("/").includes("..")) throw new Error(`the archive names a path outside itself (${name}); refusing to restore it`);
+    }
+    await run("tar", ["-xzf", o.archive, "-C", stage, "--no-same-owner", "--no-same-permissions"]);
     const manifest = JSON.parse(fs.readFileSync(path.join(stage, "manifest.json"), "utf8")) as Manifest;
     if (manifest.format !== 1) throw new Error(`unknown backup format ${manifest.format}`);
+    if (!fs.lstatSync(path.join(stage, "lore.db")).isFile()) throw new Error("the archive's lore.db is not a file");
+    for (const k of manifest.knowledge_bases) {
+      if (!SLUG.test(String(k.slug))) throw new Error(`the archive names a knowledge base '${String(k.slug).slice(0, 60)}', which is not a valid slug; refusing to restore it`);
+      if (!fs.lstatSync(path.join(stage, "kb", `${k.slug}.bundle`)).isFile()) throw new Error(`the bundle of '${k.slug}' is not a file`);
+    }
     fs.mkdirSync(path.join(o.dataDir, "kb"), { recursive: true });
     for (const k of manifest.knowledge_bases) {
       const target = path.join(o.dataDir, "kb", `${k.slug}.git`);

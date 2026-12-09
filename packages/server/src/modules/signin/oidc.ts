@@ -16,7 +16,7 @@ export function authorizationUrl(doc: Discovery, p: ProviderConfig, a: { redirec
   return u.toString();
 }
 
-export interface Identity { email: string; email_verified: boolean; subject: string }
+export interface Identity { email: string; /** true, false, or undefined when the provider does not say */ email_verified: boolean | undefined; subject: string }
 
 /** Trade the code for tokens and check the ID token: signature (from the provider's keys), issuer, audience, expiry, nonce. */
 export async function completeLogin(doc: Discovery, p: ProviderConfig, a: { code: string; redirectUri: string; verifier: string; nonce: string }): Promise<Identity> {
@@ -32,5 +32,5 @@ export async function completeLogin(doc: Discovery, p: ProviderConfig, a: { code
   const { payload } = await jwtVerify(json.id_token, jwks, { issuer: doc.issuer, audience: p.client_id, clockTolerance: 30 });
   if (payload.nonce !== a.nonce) throw new Error("the ID token's nonce does not match this sign-in");
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
-  return { email, email_verified: payload.email_verified !== false, subject: String(payload.sub ?? "") };
+  return { email, email_verified: typeof payload.email_verified === "boolean" ? payload.email_verified : undefined, subject: String(payload.sub ?? "") };
 }

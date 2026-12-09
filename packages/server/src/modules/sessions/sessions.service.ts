@@ -1,11 +1,11 @@
 import { Injectable, Logger } from "@nestjs/common";
 import type { Readable } from "node:stream";
-import { SessionsRepository, SessionRecord, SessionRow } from "./sessions.repository";
+import { SessionsRepository, SessionRecord, SessionRow, SessionState } from "./sessions.repository";
 import { ConfigService } from "../config";
 import { DockerService } from "../docker";
 import { GitRepoService } from "../git";
 import { AuditService } from "../audit";
-import { shortId, UsersService } from "../auth";
+import { shortId, UsersService, AppsService } from "../auth";
 import { TransportError, badRequest, forbidden, sessionNotFound } from "../api";
 import type { Principal } from "../auth";
 import { AccessService, KnowledgeBasesService } from "../knowledge";
@@ -40,6 +40,7 @@ export class SessionsService {
     private readonly users: UsersService,
     private readonly settings: SettingsService,
     private readonly activity: ActivityService,
+    private readonly apps: AppsService,
   ) {}
 
   touch(id: string): void { this.repo.touch(id); }
@@ -66,6 +67,19 @@ export class SessionsService {
     return { items: r.items.map(toSessionDto), total: r.total };
   }
 
+  /**
+   * What a session printed is the knowledge base's content, so it is for the session's owner, and for an administrator only if they
+   * have access to that knowledge base themselves (being an administrator gives none).
+   */
+  requireContentAccess(p: Principal, id: string): SessionDto {
+    const s = this.getFor(p, id);
+    if (s.user_id === p.user.id) return s;
+    const row = this.repo.get(id);
+    const kb = row?.kb_id ? this.kbs.byId(row.kb_id) : undefined;
+    if (!kb || !this.access.levelFor(p.user, kb)) throw forbidden("what a session printed is the knowledge base's content: you need access to that knowledge base to read it");
+    return s;
+  }
+
   list(opts: { all?: boolean; userId?: string } = {}): SessionDto[] {
     return this.repo.list(opts).map(toSessionDto);
   }
@@ -83,9 +97,9 @@ export class SessionsService {
       read_only: readOnly ? 1 : 0, kb_id: kb.id, source_branch: meta.branch ?? null,
     });
     try {
-      const { baseCommit, mainCommit } = await this.git.prepareWorkspace(kb.slug, id, meta.branch ?? "main");
+      const { baseCommit } = await this.git.prepareWorkspace(kb.slug, id, meta.branch ?? "main");
       const containerId = await this.docker.startSandbox(id);
-      this.repo.setState(id, "active", { base_commit: baseCommit, main_at_open: mainCommit, container_id: containerId });
+      this.repo.setState(id, "active", { base_commit: baseCommit, container_id: containerId });
       this.audit.record({ session_id: id, op: "create", ...this.actor(p), extra: { knowledge_base: kb.slug, purpose: meta.purpose, base_commit: baseCommit, read_only: readOnly, branch: meta.branch } });
       this.log.log(`session ${id} created for ${p.user.name}/${p.token.label} on ${kb.slug}`);
       return this.get(id);
@@ -108,6 +122,14 @@ export class SessionsService {
 
   async exec(p: Principal, id: string, command: string, opts: ExecOptions = {}): Promise<ExecResultDto> {
     const s = this.requireActive(id);
+    // A session acts as its person and only they drive it: an administrator may look at it and end it, never type into it.
+    if (s.user_id !== p.user.id) throw forbidden(`session '${id}' belongs to ${s.user_id === p.user.id ? "you" : "someone else"}; only its owner may run commands in it`);
+    // Access is asked on every call, here too: when the person loses their grant, or the knowledge base is archived, the session ends.
+    const kb = s.kb_id ? this.kbs.byId(s.kb_id) : undefined;
+    if (!kb || kb.archived_at || !this.access.levelFor(p.user, kb)) {
+      await this.teardown(s, "closed", "the person's access to this knowledge base ended");
+      throw sessionNotFound(id);
+    }
     if (typeof command !== "string" || command.length === 0) throw badRequest("command must be a non-empty string");
     const cwd = this.resolveCwd(opts.cwd);
     const env = this.config.env;
@@ -122,8 +144,9 @@ export class SessionsService {
       const msg = e instanceof Error ? e.message : String(e);
       this.audit.record({ ...base, extra: { transport_error: msg, code: e instanceof TransportError ? e.code : undefined } });
       if (e instanceof TransportError && e.code === 100 && !(await this.docker.isRunning(s.container_id!))) {
-        this.repo.setState(id, "failed", { closed_at: now(), close_reason: "sandbox container died" });
+        // The workspace is intact on disk; only the container is gone. Commit what is there rather than lose it.
         this.audit.record({ session_id: id, op: "fail", ...this.actor(p), extra: { error: "sandbox container died" } });
+        await this.teardown(s, "closed", "the sandbox died; what it held was committed", {}, ["active"]).catch(() => undefined);
       }
       throw e;
     }
@@ -132,7 +155,7 @@ export class SessionsService {
   async close(p: Principal, id: string): Promise<SessionDto> {
     const s = this.repo.get(id);
     if (!s || (s.state !== "active" && s.state !== "created")) throw sessionNotFound(id);
-    await this.teardown(s, "closed", "closed by caller", this.actor(p));
+    if (!(await this.teardown(s, "closed", "closed by caller", this.actor(p)))) throw sessionNotFound(id);
     return this.get(id);
   }
 
@@ -143,6 +166,7 @@ export class SessionsService {
   purgeOld(): { events: number; sessions: number; activity: number } {
     const days = this.settings.get<number>("activity.retention_days") ?? 365;
     const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
+    this.apps.purgeUnusedClients();
     const events = this.audit.purgeEndedBefore(cutoff);
     return { events, sessions: this.repo.purgeEndedBefore(cutoff), activity: this.activity.purgeBefore(cutoff) };
   }
@@ -171,8 +195,8 @@ export class SessionsService {
         continue;
       }
       this.audit.record({ session_id: s.id, op: "fail", extra: { error: "container missing at orchestrator boot" } });
-      this.repo.setState(s.id, "failed", { closed_at: now(), close_reason: "container missing at orchestrator boot" });
-      this.log.warn(`session ${s.id} marked failed: container missing at boot`);
+      await this.teardown(s, "closed", "the sandbox was gone when the server started; what it held was committed", {}, ["active", "created", "closing"]).catch(() => undefined);
+      this.log.warn(`session ${s.id}: container missing at boot; its workspace was committed`);
     }
     for (const [sid, cid] of live) {
       const s = this.repo.get(sid);
@@ -188,7 +212,8 @@ export class SessionsService {
    * workspace. If committing fails the workspace stays, the session is marked failed and an operator
    * can look at it.
    */
-  private async teardown(s: SessionRow, state: "closed" | "expired", reason: string, actor: Record<string, string | undefined> = {}) {
+  private async teardown(s: SessionRow, state: "closed" | "expired", reason: string, actor: Record<string, string | undefined> = {}, from: SessionState[] = ["active", "created"]): Promise<boolean> {
+    if (!this.repo.claim(s.id, from)) return false; // someone else is ending it
     this.audit.record({ session_id: s.id, op: state === "closed" ? "close" : "reap", ...actor, extra: { reason } });
     if (s.container_id) {
       try { await this.docker.removeSandbox(s.container_id); }
@@ -202,11 +227,12 @@ export class SessionsService {
       this.repo.setChanges(s.id, "failed");
       this.repo.setState(s.id, "failed", { closed_at: now(), close_reason: `${reason}; committing failed: ${msg}` });
       this.log.error(`session ${s.id}: committing failed, workspace kept: ${msg}`);
-      return;
+      return true;
     }
     this.git.deleteWorkspace(s.id);
     this.repo.setState(s.id, state, { closed_at: now(), close_reason: reason });
     this.log.log(`session ${s.id} ${state}: ${reason}`);
+    return true;
   }
 
   /** Commit the workspace as the session's person, if they may still write; flag a commit that could not be merged. */
@@ -222,7 +248,7 @@ export class SessionsService {
     const email = user.email ?? `${user.name}@lore.invalid`;
     const subject = (s.purpose?.split("\n")[0].trim() || `Session ${s.id}`).slice(0, 200);
     const message = `${subject}\n\nLore-Session: ${s.id}`;
-    const r = await this.git.commitAndLand({ slug: kb.slug, sessionId: s.id, workspace: s.workspace, baseCommit: s.base_commit, mergesMain: s.source_branch ? s.main_at_open ?? undefined : undefined, email, message });
+    const r = await this.git.commitAndLand({ slug: kb.slug, sessionId: s.id, workspace: s.workspace, baseCommit: s.base_commit, email, message });
     if (r.kind === "none") { this.repo.setChanges(s.id, "none"); return; }
     if (r.kind === "landed") {
       this.repo.setChanges(s.id, "committed", { commit_sha: r.sha });

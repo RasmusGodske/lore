@@ -8,7 +8,9 @@ import { WebSessionsService } from "./web-sessions.service";
 import { AppsService } from "./apps.service";
 import { GatewaysService, looksLikeJwt } from "./gateways.service";
 
-export interface Principal { user: UserRow; token: TokenRow; ip: string }
+/** How the caller proved who they are. An app (an MCP client connected by a person) never has administrator powers and reaches only the routes marked for it. */
+export type Via = "token" | "web" | "app" | "gateway" | "proxy";
+export interface Principal { user: UserRow; token: TokenRow; ip: string; via: Via }
 
 /** What a request offers as proof of identity. */
 export interface Credentials {
@@ -59,7 +61,7 @@ export class AuthService {
     const user = this.users.byEmail(v.email);
     if (!user || user.kind !== "person") throw authError("this token was not accepted");
     if (user.disabled_at) throw authError("this account is disabled");
-    return { user, token: this.tokens.credential(user.id, v.gateway.name, `gateway-${v.gateway.id}`), ip };
+    return { user, token: this.tokens.credential(user.id, v.gateway.name, `gateway-${v.gateway.id}`), ip, via: "gateway" };
   }
 
   /** A connected app, acting as the person who connected it: their current state decides, on every request. */
@@ -68,7 +70,8 @@ export class AuthService {
     const user = grant && this.users.byId(grant.user_id);
     if (!grant || !user) throw authError("invalid, expired or disconnected app token");
     if (user.disabled_at) throw authError("this account is disabled");
-    return { user, token: this.tokens.credential(user.id, grant.client_name, `app-${grant.id}`), ip };
+    // An app acts as its person but never as an administrator: what it may do is what the MCP tools do, with the person's grants.
+    return { user: { ...user, is_admin: 0 }, token: this.tokens.credential(user.id, grant.client_name, `app-${grant.id}`), ip, via: "app" };
   }
 
   /** A signed-in browser. Checked against the person's current state on every request. */
@@ -79,7 +82,7 @@ export class AuthService {
     if (user.disabled_at) throw authError("this account is disabled");
     const token = this.tokens.credential(user.id, "web");
     if (token.revoked_at) throw authError("web sign-in for this account was revoked");
-    return { user, token, ip };
+    return { user, token, ip, via: "web" };
   }
 
   private async fromBearer(bearer: string | undefined, ip: string): Promise<Principal> {
@@ -92,7 +95,7 @@ export class AuthService {
     if (!user) throw authError("token has no user");
     if (user.disabled_at) throw authError("this account is disabled");
     this.tokens.touch(token.id);
-    return { user, token, ip };
+    return { user, token, ip, via: "token" };
   }
 
   /** The person the proxy names, who must already be on the list, acting through their proxy credential. */
@@ -105,6 +108,6 @@ export class AuthService {
     const token = this.tokens.proxyCredential(user.id);
     if (token.revoked_at) throw authError(`proxy sign-in for '${name}' was revoked`);
     this.tokens.touch(token.id);
-    return { user, token, ip };
+    return { user, token, ip, via: "proxy" };
   }
 }

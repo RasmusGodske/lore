@@ -25,7 +25,9 @@ export function renderMarkdown(source: string, ctx: { slug: string; dir: string 
     if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//")) { c.attrSet("target", "_blank"); c.attrSet("rel", "noopener noreferrer"); continue; }
     if (href.startsWith("#") || !href) continue;
     const [pathPart, hash] = href.split("#");
-    const target = resolveRelative(href.startsWith("/") ? "" : ctx.dir, decodeURIComponent(pathPart));
+    let decoded: string;
+    try { decoded = decodeURIComponent(pathPart); } catch { continue; } // a stray % in a link: leave it as written
+    const target = resolveRelative(href.startsWith("/") ? "" : ctx.dir, decoded);
     if (target === null) continue;
     const isDoc = /\.[a-z0-9]+$/i.test(target);
     c.attrSet("href", `/k/${ctx.slug}/${isDoc ? "file" : "tree"}/${target.split("/").map(encodeURIComponent).join("/")}${hash ? `#${hash}` : ""}`);

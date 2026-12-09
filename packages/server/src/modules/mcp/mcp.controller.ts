@@ -2,6 +2,7 @@ import { All, Controller, Req, Res } from "@nestjs/common";
 import { ApiBearerAuth, ApiExcludeController } from "@nestjs/swagger";
 import type { Request, Response } from "express";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { AppAllowed } from "../api";
 import { McpServerFactory } from "./mcp-server.factory";
 
 /**
@@ -10,6 +11,7 @@ import { McpServerFactory } from "./mcp-server.factory";
  */
 @ApiExcludeController()
 @ApiBearerAuth()
+@AppAllowed()
 @Controller("mcp")
 export class McpController {
   constructor(private readonly factory: McpServerFactory) {}

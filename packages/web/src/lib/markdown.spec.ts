@@ -15,6 +15,10 @@ describe("markdown", () => {
     assert.match(html, /href="https:\/\/example\.com\/x" target="_blank" rel="noopener noreferrer"/);
     assert.match(html, /href="#top"/);
   });
+  it("(14) leaves a link whose percent-escapes are not valid UTF-8 as written instead of breaking the page", () => {
+    assert.doesNotThrow(() => renderMarkdown("[x](%E0%A4.md) and [y](a/%C3%28.md) and [z](100%.md)", { slug: "k", dir: "" }));
+    assert.match(renderMarkdown("[x](%E0%A4.md)", { slug: "k", dir: "" }), /href="%E0%A4.md"/);
+  });
   it("shows raw HTML as text and refuses script links", () => {
     const html = renderMarkdown("<img src=x onerror=alert(1)> and [x](javascript:alert(1))", { slug: "k", dir: "" });
     assert.ok(!html.includes("<img"));

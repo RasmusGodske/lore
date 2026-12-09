@@ -30,6 +30,7 @@ write_files:
       # TLS terminates here; the orchestrator listens on 127.0.0.1:8480 only.
       __DOMAIN__ {
         encode gzip
+        header Strict-Transport-Security "max-age=31536000; includeSubDomains"
         reverse_proxy 127.0.0.1:8480
       }
   - path: /etc/lore/compose.env

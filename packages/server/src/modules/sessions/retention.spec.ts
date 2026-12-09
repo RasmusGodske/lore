@@ -21,7 +21,7 @@ describe("retention", async () => {
   const config = new ConfigService(); const db = new DatabaseService(config); db.onModuleInit();
   const settings = new SettingsService(db, config); const audit = new AuditService(db, config); const activity = new ActivityService(db);
   const repo = new SessionsRepository(db);
-  const svc = new SessionsService(repo, config, {} as never, {} as never, audit, {} as never, {} as never, {} as never, settings, activity);
+  const svc = new SessionsService(repo, config, {} as never, {} as never, audit, {} as never, {} as never, {} as never, settings, activity, { purgeUnusedClients: () => 0 } as never);
   after(() => { db.onModuleDestroy(); fs.rmSync(dir, { recursive: true, force: true }); });
 
   const day = 86_400_000;

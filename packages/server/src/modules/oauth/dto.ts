@@ -7,7 +7,10 @@ export class AppDto extends zodDto(z.object({
 })) {}
 
 export class ConnectRequestDto extends zodDto(z.object({
-  app: z.string().describe("The app's own name for itself"),
+  app: z.string().describe("The app's own name for itself: anyone can register any name, nobody checks it"),
+  registered_at: z.string().describe("When the app registered itself"),
+  redirect_uri: z.string().describe("The whole address the person goes back to, which is where the code is sent"),
+  verified: z.boolean().describe("Always false: lore does not verify who an app is"),
   returns_to: z.string().describe("The host the person goes back to after deciding"),
   person: z.string(),
   signed_in_with: z.string().nullable(),
