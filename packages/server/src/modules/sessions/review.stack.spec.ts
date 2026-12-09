@@ -181,7 +181,7 @@ describe("review: what a server failure tells the caller (L1)", { skip: stack ? 
     assert.match(both, /could not complete this; ask an administrator/);
     const ref = /reference ([0-9a-f]{8})/.exec(http.text)?.[1];
     assert.ok(ref, "a reference to look up");
-    const log = execFileSync("docker", ["logs", "--since", "2m", "lore-server"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const log = execFileSync("bash", ["-c", "docker logs --since 2m lore-server 2>&1"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }); // errors go to the error stream
     assert.ok(log.includes(`reference ${ref}`) && /does not exist|clone/.test(log.slice(log.indexOf(`reference ${ref}`) - 600, log.indexOf(`reference ${ref}`) + 600)), "the detail went to the log under the reference");
   });
 });
