@@ -1,0 +1,12 @@
+issuer: @ISSUER@
+storage: { type: memory }
+web: { http: 0.0.0.0:5556 }
+oauth2: { skipApprovalScreen: true }
+enablePasswordDB: true
+staticClients:
+  - id: lore
+    name: lore
+    secret: lore-dev-client-secret
+    redirectURIs: [@REDIRECTS@]
+staticPasswords:
+@USERS@
