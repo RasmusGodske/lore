@@ -3,9 +3,9 @@ import { ApiBearerAuth, ApiExcludeEndpoint, ApiOperation, ApiTags } from "@nestj
 import { ZodResponse } from "nestjs-zod";
 import type { Request, Response } from "express";
 import { z } from "zod";
-import { AdminGuard, AppsService, CurrentPrincipal, WebSessionsService } from "../auth";
+import { AdminGuard, AppsService, CurrentPrincipal, TokensService, UsersService, WebSessionsService } from "../auth";
 import type { Principal } from "../auth";
-import { Public, badRequest, forbidden, TransportError } from "../api";
+import { Public, forbidden, TransportError } from "../api";
 import { AccessService } from "../knowledge";
 import { SigninService } from "../signin";
 import { MethodsService } from "../signin";
@@ -27,7 +27,29 @@ export class OauthController {
   constructor(
     private readonly apps: AppsService, private readonly pending: PendingRequests, private readonly signin: SigninService,
     private readonly web: WebSessionsService, private readonly access: AccessService, private readonly methods: MethodsService,
+    private readonly tokens: TokensService, private readonly users: UsersService,
   ) {}
+
+  /** A person's connected apps, and the tokens an earlier version issued to them, which keep working until disconnected. */
+  private appsOf(userId: string): AppDto[] {
+    const u = this.users.byId(userId);
+    const legacy = u?.kind === "person" ? this.tokens.listForUser(userId).filter((t) => !t.revoked_at && !t.token_hash.includes(":")) : [];
+    return [
+      ...this.apps.grantsOf(userId).map((g) => ({ ...toDto(g), kind: "app" as const })),
+      ...legacy.map((t) => ({ id: `token-${t.id}`, name: t.label, connected_at: t.created_at, last_used_at: t.last_used_at, kind: "token" as const })),
+    ];
+  }
+
+  private disconnect(userId: string, id: string): boolean {
+    if (id.startsWith("token-")) {
+      const t = this.tokens.byId(id.slice(6));
+      if (!t || t.user_id !== userId) throw new TransportError(102, "no such app", 404);
+      return this.tokens.revoke(t.id);
+    }
+    const g = this.apps.grant(id);
+    if (!g || g.user_id !== userId) throw new TransportError(102, "no such app", 404);
+    return this.apps.disconnect(id);
+  }
 
   @Public() @ApiExcludeEndpoint()
   @Get([".well-known/oauth-protected-resource", ".well-known/oauth-protected-resource/mcp"])
@@ -146,31 +168,23 @@ export class OauthController {
   @ApiOperation({ summary: "The caller's connected apps" })
   @ZodResponse({ status: 200, type: [AppDto] })
   @Get("me/apps")
-  myApps(@CurrentPrincipal() p: Principal) { return this.apps.grantsOf(p.user.id).map(toDto); }
+  myApps(@CurrentPrincipal() p: Principal) { return this.appsOf(p.user.id); }
 
   @ApiBearerAuth()
   @ApiOperation({ summary: "Disconnect one of the caller's apps; it stops working at once" })
   @Delete("me/apps/:id")
-  disconnectMine(@CurrentPrincipal() p: Principal, @Param("id") id: string) {
-    const g = this.apps.grant(id);
-    if (!g || g.user_id !== p.user.id) throw new TransportError(102, "no such app", 404);
-    return { disconnected: this.apps.disconnect(id) };
-  }
+  disconnectMine(@CurrentPrincipal() p: Principal, @Param("id") id: string) { return { disconnected: this.disconnect(p.user.id, id) }; }
 
   @ApiBearerAuth() @UseGuards(AdminGuard)
   @ApiOperation({ summary: "A person's connected apps (admin)" })
   @ZodResponse({ status: 200, type: [AppDto] })
   @Get("admin/users/:userId/apps")
-  appsOf(@Param("userId") userId: string) { return this.apps.grantsOf(userId).map(toDto); }
+  appsOfPerson(@Param("userId") userId: string) { return this.appsOf(userId); }
 
   @ApiBearerAuth() @UseGuards(AdminGuard)
   @ApiOperation({ summary: "Disconnect one of a person's apps (admin)" })
   @Delete("admin/users/:userId/apps/:id")
-  disconnectTheirs(@Param("userId") userId: string, @Param("id") id: string) {
-    const g = this.apps.grant(id);
-    if (!g || g.user_id !== userId) throw badRequest("no such app for that person");
-    return { disconnected: this.apps.disconnect(id) };
-  }
+  disconnectTheirs(@Param("userId") userId: string, @Param("id") id: string) { return { disconnected: this.disconnect(userId, id) }; }
 }
 
-const toDto = (g: { id: string; client_name: string; created_at: string; last_used_at: string | null }): AppDto => ({ id: g.id, name: g.client_name, connected_at: g.created_at, last_used_at: g.last_used_at });
+const toDto = (g: { id: string; client_name: string; created_at: string; last_used_at: string | null }) => ({ id: g.id, name: g.client_name, connected_at: g.created_at, last_used_at: g.last_used_at });

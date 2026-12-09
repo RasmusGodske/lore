@@ -3,6 +3,7 @@ import { DatabaseService, now } from "../database";
 import { shortId } from "../auth";
 import { badRequest, TransportError } from "../api";
 import { GitRepoService } from "../git";
+import { LegacyUpgradeService } from "../migration";
 
 export type GrantLevel = "read" | "write";
 export interface KnowledgeBaseRow { id: string; slug: string; name: string; description: string; created_at: string; archived_at: string | null }
@@ -15,10 +16,11 @@ export const slugFrom = (name: string) =>
 @Injectable()
 export class KnowledgeBasesService implements OnModuleInit {
   private readonly log = new Logger(KnowledgeBasesService.name);
-  constructor(private readonly db: DatabaseService, private readonly repos: GitRepoService) {}
+  constructor(private readonly db: DatabaseService, private readonly repos: GitRepoService, private readonly upgrade: LegacyUpgradeService) {}
 
   /** On boot: every knowledge base has its repository and a current browsable checkout (after a restore, the checkouts are missing). */
   async onModuleInit() {
+    await this.upgrade.run(); // a server of the first version becomes this one, before anything looks for knowledge bases
     for (const kb of this.list()) {
       // A missing repository is never made up here: that would hide a lost one behind a fresh empty knowledge base.
       if (!this.repos.exists(kb.slug)) { this.log.error(`the repository of '${kb.slug}' is missing from the data directory; restore it from a backup`); continue; }
