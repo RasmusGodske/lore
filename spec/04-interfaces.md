@@ -36,16 +36,18 @@ the database directly. A bot that belongs to nobody is a user with no login, onl
 mint their own tokens; an admin may also mint one for any user (`POST /users/{id}/tokens`), which is how a new user gets their first token. Every HTTP
 API and MCP request carries one as `Authorization: Bearer <token>`; only a hash is stored.
 
-**A trusted identity header** is the second way in, for a deployment that puts lore behind a
-login proxy which authenticates the person and names them in a header. Two settings turn it
+**A gateway that passes on each caller's own token** is the main way in for a deployment that
+puts an MCP gateway or login proxy in front of lore (see "Gateways" below).
+
+**A trusted identity header** is the other way in, for private networks only, set in the
+environment and never in the web UI: a login proxy authenticates the person and names them in a header. Two settings turn it
 on, always together: `LORE_AUTH_TRUSTED_HEADER` (the header, e.g. `X-Forwarded-Email`) and
 `LORE_AUTH_TRUSTED_PROXIES` (addresses and CIDRs, separated by commas or spaces). The rules:
 
-- A request whose connecting peer is in the list and which carries the header is the user it
-  names: the value trimmed and lowercased, which must be a valid user name (letters, digits,
-  `.`, `_`, `-`, `@`, `+`, so an e-mail address is one). A user not seen before is created on
-  the spot, without the admin flag. To make someone an admin, create them with the flag
-  before their first visit, or grant it afterwards with `lore-admin user admin <name>`.
+- A request whose connecting peer is in the list and which carries the header is the person it
+  names: the value trimmed and lowercased, which must be the email address of someone on the
+  People list. **Nobody is created by the header**: an address that has not been added, a machine
+  account's name, or a disabled person is refused with 401.
 - The same header from any other peer is refused with 401 (code 101), even if a valid bearer
   token comes with it. It is never trusted and never ignored, so a misconfigured proxy list
   shows up at once instead of quietly falling back.
@@ -345,3 +347,23 @@ is on and approves on a consent screen. No token is copied by hand.
    person, labelled with the app's name. `GET /me/apps` and `DELETE /me/apps/<id>` are the
    person's Connected apps; an administrator has the same for any person under
    `/admin/users/<id>/apps`.
+
+## Gateways
+
+A gateway in front of lore (an MCP gateway, an authenticating proxy) can leave authentication to
+lore: it **passes on the caller's own token unchanged** as `Authorization: Bearer <token>`. An
+administrator adds the gateway in Settings (`/admin/gateways`): a name, the **issuer address** of
+the identity provider whose tokens it passes on, the **audience** those tokens are issued for, and
+which token field holds the person's **email** (default `email`). "Check issuer" reads the
+issuer's discovery document and signing keys.
+
+lore then checks the token itself on every request: the **signature** (against the issuer's
+published keys, found through its discovery document), the **issuer**, the **audience** and the
+**expiry**. It reads the email from the named field and finds that person on the People list; they
+must be a person, not disabled. Everything after that is as for any person: their current grants
+decide. Anything else is refused with a plain 401 that does not say which check failed (the
+reason goes to the server's log). There is **no shared gateway key**: a gateway cannot make lore
+believe something the provider did not sign, and cannot speak for someone who is not on the list.
+
+Disabling a gateway, removing a person, or removing a grant takes effect on the next call. A token
+that looks like a JWT but matches no gateway's issuer is refused.

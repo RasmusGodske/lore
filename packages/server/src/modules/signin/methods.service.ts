@@ -4,7 +4,7 @@ import { DatabaseService, now } from "../database";
 import { SettingsService } from "../settings";
 import { shortId } from "../auth";
 import { badRequest } from "../api";
-import { ProviderConfig } from "./oidc";
+import type { ProviderConfig } from "../auth";
 
 export type MethodKind = "google" | "authentik" | "entra" | "oidc";
 

@@ -38,6 +38,16 @@ CREATE TABLE IF NOT EXISTS sessions (
   closed_at TEXT,
   close_reason TEXT
 );
+CREATE TABLE IF NOT EXISTS gateways (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  issuer TEXT NOT NULL,
+  audience TEXT NOT NULL,
+  email_claim TEXT NOT NULL DEFAULT 'email',
+  internal_address TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS oauth_clients (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

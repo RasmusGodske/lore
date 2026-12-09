@@ -378,6 +378,178 @@
         ]
       }
     },
+    "/admin/gateways": {
+      "get": {
+        "operationId": "GatewaysController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GatewayDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Gateways that pass on each caller's own token, which lore then checks itself",
+        "tags": [
+          "gateways"
+        ]
+      },
+      "post": {
+        "operationId": "GatewaysController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGatewayDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "gateways"
+        ]
+      }
+    },
+    "/admin/gateways/{id}": {
+      "patch": {
+        "operationId": "GatewaysController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGatewayDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "gateways"
+        ]
+      },
+      "delete": {
+        "operationId": "GatewaysController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "gateways"
+        ]
+      }
+    },
+    "/admin/gateways/check": {
+      "post": {
+        "operationId": "GatewaysController_check",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckIssuerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckIssuerResultDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the issuer's discovery document and signing keys",
+        "tags": [
+          "gateways"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "operationId": "HealthController_health",
@@ -2005,6 +2177,160 @@
         },
         "required": [
           "revoked"
+        ],
+        "additionalProperties": false
+      },
+      "GatewayDto_Output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "email_claim": {
+            "type": "string"
+          },
+          "internal_address": {
+            "type": "string",
+            "nullable": true
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "issuer",
+          "audience",
+          "email_claim",
+          "internal_address",
+          "enabled",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "CreateGatewayDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "What this gateway is called, e.g. the company's MCP gateway"
+          },
+          "issuer": {
+            "type": "string",
+            "format": "uri",
+            "description": "The address of the identity provider whose tokens the gateway passes on"
+          },
+          "audience": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "The audience (client id) those tokens are issued for"
+          },
+          "email_claim": {
+            "default": "email",
+            "description": "Which token field holds the person's email",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "internal_address": {
+            "description": "Where this server reaches the issuer, if that differs from the issuer address",
+            "type": "string",
+            "format": "uri"
+          },
+          "enabled": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "issuer",
+          "audience"
+        ]
+      },
+      "UpdateGatewayDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "issuer": {
+            "type": "string",
+            "format": "uri"
+          },
+          "audience": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "email_claim": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "internal_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CheckIssuerDto": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "format": "uri"
+          },
+          "internal_address": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "issuer"
+        ]
+      },
+      "CheckIssuerResultDto_Output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
         ],
         "additionalProperties": false
       },

@@ -4,7 +4,8 @@ import { UsersService, WebSessionsService } from "../auth";
 import { SettingsService } from "../settings";
 import { badRequest } from "../api";
 import { Method, MethodsService } from "./methods.service";
-import { authorizationUrl, completeLogin, discover, randomUrlSafe } from "./oidc";
+import { discover } from "../auth";
+import { authorizationUrl, completeLogin, randomUrlSafe } from "./oidc";
 
 export type Purpose = "signin" | "test" | "setup";
 

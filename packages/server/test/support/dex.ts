@@ -62,3 +62,44 @@ export async function signInAs(lore: string, startPath: string, email: string, o
   const sc = back.headers.getSetCookie().find((c) => c.startsWith("lore_session="));
   return { status: back.status, location: back.headers.get("location") ?? "", cookie: sc ? sc.split(";")[0].slice("lore_session=".length) : null, callbackUrl: next };
 }
+
+/**
+ * A provider-issued ID token for `email`, the way a gateway in front of lore would hold one: sign in at the
+ * stand-in provider on `port` for the client "lore" and trade the code for the token ourselves.
+ */
+export async function idTokenFor(email: string, port = 5557, redirect = "http://localhost:8480/auth/callback"): Promise<string> {
+  const issuer = `http://localhost:${port}/dex`;
+  let url = `${issuer}/auth?${new URLSearchParams({ client_id: "lore", redirect_uri: redirect, response_type: "code", scope: "openid email", state: "t" })}`;
+  const jar = new Map<string, string>();
+  let res = await fetch(url, { redirect: "manual" });
+  cookiesFrom(res, jar);
+  for (let i = 0; i < 6 && res.status >= 300 && res.status < 400; i++) {
+    url = new URL(res.headers.get("location")!, url).toString();
+    res = await fetch(url, { redirect: "manual", headers: { cookie: header(jar) } });
+    cookiesFrom(res, jar);
+  }
+  const html = await res.text();
+  const form = /<form[^>]*action="([^"]*)"/.exec(html);
+  if (!form) throw new Error("no login form");
+  const post = await fetch(new URL(form[1].replace(/&amp;/g, "&") || url, url), {
+    method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", cookie: header(jar) },
+    body: new URLSearchParams({ login: email, password: dexPassword()! }),
+  });
+  cookiesFrom(post, jar);
+  let next = post.headers.get("location");
+  for (let i = 0; i < 6 && next && !next.startsWith(redirect); i++) {
+    const r = await fetch(new URL(next, url), { redirect: "manual", headers: { cookie: header(jar) } });
+    cookiesFrom(r, jar);
+    next = r.headers.get("location");
+  }
+  const code = next ? new URL(next).searchParams.get("code") : null;
+  if (!code) throw new Error(`no code from the provider: ${next}`);
+  const tok = await fetch(`${issuer}/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", authorization: "Basic " + Buffer.from("lore:lore-dev-client-secret").toString("base64") },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: redirect }),
+  });
+  const j = (await tok.json()) as { id_token?: string };
+  if (!j.id_token) throw new Error(`no id_token: ${JSON.stringify(j)}`);
+  return j.id_token;
+}
