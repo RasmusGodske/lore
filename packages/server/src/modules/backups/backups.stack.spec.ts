@@ -32,7 +32,7 @@ describe("backups", { skip: stack ? false : skipReason }, async () => {
   const { KnowledgeBasesService } = await import("../knowledge/knowledge-bases.service");
   const { BackupsService } = await import("./backups.service");
   const { restoreArchive } = await import("./archive");
-  const { clientFor, getToFile, listVersions } = await import("./s3");
+  const { clientFor, getToFile } = await import("./s3");
 
   const config = new ConfigService();
   const db = new DatabaseService(config); db.onModuleInit();
@@ -132,10 +132,8 @@ describe("backups", { skip: stack ? false : skipReason }, async () => {
         assert.equal(s2.view("backups.prefix").value, "test-run/");
         const secret = s2.view("backups.secret_access_key");
         assert.deepEqual([secret.secret_set, secret.needs_reentry], [false, true]);
-        assert.ok(!fs.existsSync(path.join(target, "secret.key")) || true);
       } finally { db2.onModuleDestroy(); process.env.LORE_DATA_DIR = data; process.env.LORE_SECRET_KEY = "key-one"; }
-      assert.ok(!fs.readdirSync(target).includes("secret.key"), "the key was not in the archive");
+      assert.equal(fs.existsSync(path.join(target, "secret.key")), false, "the key file was not in the archive, so none is restored");
     } finally { fs.rmSync(target, { recursive: true, force: true }); fs.rmSync(archive, { force: true }); }
-    void listVersions;
   });
 });

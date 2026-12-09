@@ -5,8 +5,9 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w packages/server",
-    "test": "npm test -w packages/server",
-    "openapi": "npm run build -w packages/server && npm run openapi -w packages/server"
+    "build": "npm run build -w packages/web && npm run build -w packages/server",
+    "test": "npm test -w packages/server -w packages/web",
+    "test:e2e": "npm run test:e2e -w packages/web",
+    "openapi": "npm run build -w packages/server && npm run openapi -w packages/server && npm run types -w packages/web"
   }
 }

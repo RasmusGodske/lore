@@ -3,9 +3,20 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ConfigService } from "../config";
+import { execFile } from "node:child_process";
 import { git, gitOrThrow, run } from "./shell";
 import { SANDBOX_UID } from "../docker";
 import { PushLockService } from "./push-lock.service";
+
+export interface TreeEntry { name: string; path: string; type: "dir" | "file"; size: number | null; last_changed: string | null; changed_by: string | null }
+export interface FileContent { path: string; size: number; text: string | null; binary: boolean; too_large: boolean }
+export interface CommitInfo { sha: string; at: string; by: string; subject: string; session: string | null }
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]); } }));
+  return out;
+}
 
 /** What closing a session did to the knowledge base. */
 export type LandingResult =
@@ -160,6 +171,73 @@ export class GitRepoService {
         fs.rmSync(path.dirname(index), { recursive: true, force: true });
       }
     });
+  }
+
+  // ---- reading: what the web UI shows. Every path is literal (no pathspec magic) and every revision a hex sha or main. ----
+
+  private readonly literal = { GIT_LITERAL_PATHSPECS: "1" };
+  private safePath(p: string): string {
+    const clean = p.replace(/^\/+|\/+$/g, "");
+    if (clean.includes("\0") || clean.split("/").some((seg) => seg === ".." || seg === ".git")) throw new Error("invalid path");
+    return clean;
+  }
+  private safeRev(rev: string | undefined): string {
+    if (!rev || rev === "main") return "refs/heads/main";
+    if (!/^[0-9a-f]{7,40}$/.test(rev)) throw new Error("invalid revision");
+    return rev;
+  }
+
+  /** The files and folders directly inside `dir` at `rev`, folders first, each with when it last changed and who changed it. */
+  async listTree(slug: string, dir: string, rev?: string): Promise<TreeEntry[] | null> {
+    const base = this.safeRev(rev); const d = this.safePath(dir);
+    const r = await this.gitDir(slug, ["ls-tree", "-z", "--long", base, ...(d ? [`${d}/`] : [])], this.literal);
+    if (r.code !== 0) return null;
+    const entries = r.stdout.split("\0").filter(Boolean).map((l) => {
+      const m = /^(\d+) (blob|tree|commit) ([0-9a-f]+)\s+(-|\d+)\t(.*)$/.exec(l)!;
+      const full = m[5];
+      return { name: full.slice(d ? d.length + 1 : 0), path: full, type: m[2] === "tree" ? "dir" as const : "file" as const, size: m[4] === "-" ? null : Number(m[4]) };
+    });
+    if (d && !entries.length) return null; // git has no empty folders: nothing there means no such folder
+    const withLast = await mapLimit(entries, 8, async (e) => {
+      const l = await this.gitDir(slug, ["log", "-1", "--format=%aI%x00%ae", base, "--", e.path], this.literal);
+      const [at, by] = l.stdout.trim().split("\0");
+      return { ...e, last_changed: at || null, changed_by: by || null };
+    });
+    return withLast.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, "en") : a.type === "dir" ? -1 : 1));
+  }
+
+  /** A file's content at `rev`: text (up to 2 MB), or a note that it is binary or large. */
+  async readFile(slug: string, file: string, rev?: string): Promise<FileContent | null> {
+    const base = this.safeRev(rev); const f = this.safePath(file);
+    if (!f) return null;
+    const size = await this.gitDir(slug, ["cat-file", "-s", `${base}:${f}`], this.literal);
+    if (size.code !== 0) return null;
+    const bytes = Number(size.stdout.trim());
+    if (bytes > 2 * 1024 * 1024) return { path: f, size: bytes, text: null, binary: false, too_large: true };
+    const blob = await new Promise<Buffer | null>((resolve) => {
+      execFile("git", ["-c", "safe.directory=*", "--git-dir", this.dir(slug), "cat-file", "blob", `${base}:${f}`], { encoding: "buffer", maxBuffer: 3 * 1024 * 1024, env: { ...process.env, ...this.literal } }, (err, out) => resolve(err ? null : out));
+    });
+    if (!blob) return null;
+    if (blob.includes(0)) return { path: f, size: bytes, text: null, binary: true, too_large: false };
+    return { path: f, size: bytes, text: blob.toString("utf8"), binary: false, too_large: false };
+  }
+
+  /** The commits that touched a path, newest first. */
+  async history(slug: string, file: string, limit = 100): Promise<CommitInfo[]> {
+    const f = this.safePath(file);
+    const r = await this.gitDir(slug, ["log", `-${limit}`, "--format=%H%x00%aI%x00%ae%x00%s%x00%b%x1e", "refs/heads/main", "--", ...(f ? [f] : [])], this.literal);
+    if (r.code !== 0) return [];
+    return r.stdout.split("\x1e").map((x) => x.replace(/^\n/, "")).filter((x) => x.trim()).map((rec) => {
+      const [sha, at, by, subject, body] = rec.split("\0");
+      return { sha, at, by, subject, session: /^Lore-Session: (\w+)$/m.exec(body ?? "")?.[1] ?? null };
+    });
+  }
+
+  /** What one commit changed in one file, as git's unified diff. */
+  async fileDiff(slug: string, sha: string, file: string): Promise<string | null> {
+    const rev = this.safeRev(sha); const f = this.safePath(file);
+    const r = await this.gitDir(slug, ["show", "--format=", "-m", "--first-parent", "-p", "--no-color", rev, "--", f], this.literal);
+    return r.code === 0 ? r.stdout : null;
   }
 
   /** A fixed side branch is deleted once its work is on main. */

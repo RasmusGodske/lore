@@ -200,7 +200,8 @@ export class SessionsService {
       return;
     }
     const email = user.email ?? `${user.name}@lore.invalid`;
-    const message = (s.purpose?.split("\n")[0].trim() || `Session ${s.id}`).slice(0, 200);
+    const subject = (s.purpose?.split("\n")[0].trim() || `Session ${s.id}`).slice(0, 200);
+    const message = `${subject}\n\nLore-Session: ${s.id}`;
     const r = await this.git.commitAndLand({ slug: kb.slug, sessionId: s.id, workspace: s.workspace, baseCommit: s.base_commit, mergesMain: s.source_branch ? s.main_at_open ?? undefined : undefined, email, message });
     if (r.kind === "none") { this.repo.setChanges(s.id, "none"); return; }
     if (r.kind === "landed") {

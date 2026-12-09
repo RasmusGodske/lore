@@ -36,3 +36,31 @@ export class GrantDto extends zodDto(z.object({
 export class DeleteKnowledgeBaseQueryDto extends zodDto(z.object({
   confirm: z.string().describe("The slug, typed exactly; only an archived knowledge base can be deleted"),
 })) {}
+
+export class ContentQueryDto extends zodDto(z.object({
+  path: z.string().max(1000).optional().describe("A path inside the knowledge base, without a leading slash; empty is the root"),
+  rev: z.string().regex(/^(main|[0-9a-f]{7,40})$/).optional().describe("main (the default) or a commit"),
+})) {}
+
+export class DiffQueryDto extends zodDto(z.object({
+  path: z.string().min(1).max(1000), sha: z.string().regex(/^[0-9a-f]{7,40}$/),
+})) {}
+
+export class TreeEntryDto extends zodDto(z.object({
+  name: z.string(), path: z.string(), type: z.enum(["dir", "file"]), size: z.number().nullable(),
+  last_changed: z.string().nullable(), changed_by: z.string().nullable().describe("The email of the newest commit's author"),
+})) {}
+
+export class DocumentDto extends zodDto(z.object({
+  path: z.string(), rev: z.string(), size: z.number(), binary: z.boolean(), too_large: z.boolean(),
+  text: z.string().nullable().describe("The whole file; null if binary or too large"),
+  front_matter: z.record(z.string(), z.unknown()).nullable().describe("The YAML front matter, or null when the file has none"),
+  body: z.string().describe("The text after the front matter"),
+})) {}
+
+export class CommitDto extends zodDto(z.object({
+  sha: z.string(), at: z.string(), by: z.string(), subject: z.string().describe("The session's purpose"),
+  session: z.string().nullable().describe("The session this commit came from"),
+})) {}
+
+export class DiffDto extends zodDto(z.object({ sha: z.string(), path: z.string(), diff: z.string() })) {}

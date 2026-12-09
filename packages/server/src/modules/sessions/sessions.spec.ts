@@ -199,6 +199,5 @@ describe("sessions", { skip: stack ? false : skipReason }, () => {
     await owner.close(id);
     const log = await owner.call("GET", `/sessions/${id}/log?format=json`);
     assert.ok(log.json.some((e: any) => e.op === "exec" && /recorded/.test(e.cmd)));
-    assert.equal(ownerId.length > 0, true);
   });
 });

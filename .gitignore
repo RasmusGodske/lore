@@ -6,3 +6,5 @@ dist/
 .env
 .env.*
 dev/.generated/
+test-results/
+playwright-report/

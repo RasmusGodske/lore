@@ -52,7 +52,7 @@ export class SigninController {
     switch (o.kind) {
       case "signed-in": setCookie(o.cookie, o.expires); return to(o.returnTo);
       case "setup-done": this.setup.finished(); setCookie(o.cookie, o.expires); res.append("Set-Cookie", "lore_setup=; Max-Age=0; Path=/"); return to("/");
-      case "tested": return to("/settings", { test: "ok", method: o.methodId, email: o.email });
+      case "tested": return to("/manage/settings", { test: "ok", method: o.methodId, email: o.email });
       case "refused": return to("/signin/refused", { email: o.email, method: o.method });
       case "setup-mismatch": return to("/setup", { error: "mismatch", email: o.email });
       case "failed": return to("/signin", { error: o.message });

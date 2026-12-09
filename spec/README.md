@@ -17,6 +17,7 @@ discussions that produced it.
 | [03-git-model.md](03-git-model.md) | Bare repo per knowledge base, commit on close, landing, merge, the side branch for conflicts |
 | [04-interfaces.md](04-interfaces.md) | Core library, identity, knowledge bases and grants, HTTP API, MCP server, exit codes, error semantics |
 | [05-knowledge-format.md](05-knowledge-format.md) | OKF v0.2, directory layout, frontmatter fields, content conventions |
+| [06-web-ui.md](06-web-ui.md) | The web UI: pages, what a document shows, how it is built and tested |
 
 ## Reading order
 
