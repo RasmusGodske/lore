@@ -1,5 +1,5 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from "@nestjs/common";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { ZodValidationException } from "nestjs-zod";
 import { TransportError } from "./errors";
 
@@ -13,6 +13,13 @@ export class TransportExceptionFilter implements ExceptionFilter {
     if (res.headersSent) return;
 
     if (exception instanceof TransportError) {
+      // MCP clients learn where to sign in from this header (RFC 9728 / the MCP authorization spec).
+      const req = host.switchToHttp().getRequest<Request>();
+      if (exception.getStatus() === 401 && req.path.startsWith("/mcp")) {
+        const proto = String(req.headers["x-forwarded-proto"] ?? req.protocol).split(",")[0].trim();
+        const hostName = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").split(",")[0].trim();
+        res.setHeader("WWW-Authenticate", `Bearer resource_metadata="${proto}://${hostName}/.well-known/oauth-protected-resource"`);
+      }
       res.status(exception.getStatus()).json(exception.getResponse());
       return;
     }

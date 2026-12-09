@@ -84,11 +84,16 @@ describe("signing in", { skip: stack ? false : skipReason }, async () => {
   });
 
   it("applies the allowed email domains on top of the list", async () => {
-    await root.call("PUT", "/admin/settings", { values: { "signing_in.allowed_domains": ["acme.io"] } });
-    const refused = await signInAs(lore, "/auth/start/google", ben);
+    // maria is on the list but her domain is not allowed; everyone else the tests use is at example.com
+    const maria = "maria@gmail.com";
+    const added = await root.call("POST", "/admin/users", { email: maria });
+    const mariaId = added.status === 201 ? added.json.id : ((await root.call("GET", "/admin/users")).json as any[]).find((u) => u.email === maria).id;
+    await root.call("PATCH", `/admin/users/${mariaId}`, { disabled: false });
+    assert.ok((await signInAs(lore, "/auth/start/google", maria)).cookie, "allowed while no domain list is set");
+    await root.call("PUT", "/admin/settings", { values: { "signing_in.allowed_domains": ["example.com"] } });
+    const refused = await signInAs(lore, "/auth/start/google", maria);
     assert.equal(refused.cookie, null);
     assert.match(refused.location, /^\/signin\/refused/);
-    await root.call("PUT", "/admin/settings", { values: { "signing_in.allowed_domains": ["example.com"] } });
     assert.ok((await signInAs(lore, "/auth/start/google", ben)).cookie);
     await root.call("PUT", "/admin/settings", { values: { "signing_in.allowed_domains": null } });
   });

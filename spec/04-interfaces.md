@@ -315,3 +315,33 @@ else, a disabled person, or an address outside the allowed email domains is refu
   shown once and stored as a hash; an administrator can mint more for it. **People get no tokens**:
   `POST /tokens` and `POST /admin/users/<id>/tokens` refuse a person (tokens already issued by an
   older version keep working).
+
+## Connecting apps (MCP authorization)
+
+claude.ai, Claude Code and any other MCP client connect **as a person**, by the MCP authorization
+specification: lore is its own authorization server, and the person signs in with any method that
+is on and approves on a consent screen. No token is copied by hand.
+
+1. A call to `/mcp` without credentials is `401` with `WWW-Authenticate: Bearer
+   resource_metadata="<address>/.well-known/oauth-protected-resource"`. That document names this
+   server as the authorization server; `/.well-known/oauth-authorization-server` lists the
+   endpoints: `/oauth/register` (dynamic client registration), `/oauth/authorize`, `/oauth/token`,
+   `/oauth/revoke`. Only public clients (no client secret) and **PKCE S256** are supported.
+2. A client registers its name and redirect addresses (https, a loopback address over http, or an
+   app's own scheme; no fragment). `/oauth/authorize` first checks the client and the exact
+   redirect address (an error page, never a bounce, if they do not match), then sends a person who
+   is not signed in to `/signin?return=...` and a signed-in one to `/connect?request=<id>`.
+3. The consent screen reads `GET /oauth/requests/<id>` (the app's own name, where it returns to,
+   who it would act as, and what that person can reach: the knowledge bases with their grants)
+   and answers with `POST /oauth/requests/<id>/decision`, whose reply says where to send the
+   browser: back to the app with a one-use code (five minutes) or with `access_denied`. Only a
+   person signed in with a browser can approve; machine accounts cannot connect apps.
+4. `/oauth/token` trades the code for an opaque access token (`lorea_...`, an hour) and a refresh
+   token (`lorer_...`, thirty days, **rotated on every use**). A code or a refresh token presented
+   twice means a copy was stolen, so the whole connection is revoked. Tokens are stored as hashes.
+5. **An app acts only as its person.** Its token resolves to a connection and the connection to
+   the person, whose state and grants are read on every call; disabling the person, removing a
+   grant, or pressing Disconnect stops the app at once. Sessions it opens are attributed to the
+   person, labelled with the app's name. `GET /me/apps` and `DELETE /me/apps/<id>` are the
+   person's Connected apps; an administrator has the same for any person under
+   `/admin/users/<id>/apps`.

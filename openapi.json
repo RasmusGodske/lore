@@ -1096,6 +1096,224 @@
         ]
       }
     },
+    "/oauth/requests/{id}": {
+      "get": {
+        "operationId": "OauthController_request",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectRequestDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What the consent screen shows for a pending connection: the app, who it would act as, and what that person can reach",
+        "tags": [
+          "connecting-apps",
+          "connecting-apps"
+        ]
+      }
+    },
+    "/oauth/requests/{id}/decision": {
+      "post": {
+        "operationId": "OauthController_decide",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedirectDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Allow or cancel a pending connection; the answer says where to send the browser (back to the app, with a code or an error)",
+        "tags": [
+          "connecting-apps"
+        ]
+      }
+    },
+    "/me/apps": {
+      "get": {
+        "operationId": "OauthController_myApps",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AppDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The caller's connected apps",
+        "tags": [
+          "connecting-apps"
+        ]
+      }
+    },
+    "/me/apps/{id}": {
+      "delete": {
+        "operationId": "OauthController_disconnectMine",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Disconnect one of the caller's apps; it stops working at once",
+        "tags": [
+          "connecting-apps"
+        ]
+      }
+    },
+    "/admin/users/{userId}/apps": {
+      "get": {
+        "operationId": "OauthController_appsOf",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AppDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A person's connected apps (admin)",
+        "tags": [
+          "connecting-apps"
+        ]
+      }
+    },
+    "/admin/users/{userId}/apps/{id}": {
+      "delete": {
+        "operationId": "OauthController_disconnectTheirs",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Disconnect one of a person's apps (admin)",
+        "tags": [
+          "connecting-apps"
+        ]
+      }
+    },
     "/sessions": {
       "post": {
         "operationId": "SessionsController_create",
@@ -2187,6 +2405,109 @@
         "required": [
           "ok",
           "message"
+        ],
+        "additionalProperties": false
+      },
+      "ConnectRequestDto_Output": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app's own name for itself"
+          },
+          "returns_to": {
+            "type": "string",
+            "description": "The host the person goes back to after deciding"
+          },
+          "person": {
+            "type": "string"
+          },
+          "signed_in_with": {
+            "type": "string",
+            "nullable": true
+          },
+          "access": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "slug": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "grant": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write"
+                  ]
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "grant"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "app",
+          "returns_to",
+          "person",
+          "signed_in_with",
+          "access"
+        ],
+        "additionalProperties": false
+      },
+      "DecisionDto": {
+        "type": "object",
+        "properties": {
+          "allow": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allow"
+        ]
+      },
+      "RedirectDto_Output": {
+        "type": "object",
+        "properties": {
+          "redirect_to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_to"
+        ],
+        "additionalProperties": false
+      },
+      "AppDto_Output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "connected_at": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "connected_at",
+          "last_used_at"
         ],
         "additionalProperties": false
       },

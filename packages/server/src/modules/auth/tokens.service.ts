@@ -43,8 +43,8 @@ export class TokensService {
    * user and label, no plaintext. It exists so sessions and the activity log can say how someone
    * connected; revoking it stops that way in.
    */
-  credential(userId: string, label: string): TokenRow {
-    const marker = `${label}:${userId}`;
+  credential(userId: string, label: string, key = label): TokenRow {
+    const marker = `${key}:${userId}`;
     const existing = this.db.conn.prepare("SELECT * FROM tokens WHERE token_hash = ?").get(marker) as unknown as TokenRow | undefined;
     if (existing) return existing;
     const row: TokenRow = { id: shortId(8), user_id: userId, label, token_hash: marker, created_at: now(), last_used_at: null, revoked_at: null };

@@ -5,6 +5,7 @@ import { parseTrustedProxies } from "./trusted-proxies";
 import { authError } from "../api";
 import { ConfigService } from "../config";
 import { WebSessionsService } from "./web-sessions.service";
+import { AppsService } from "./apps.service";
 
 export interface Principal { user: UserRow; token: TokenRow; ip: string }
 
@@ -27,7 +28,7 @@ export class AuthService {
   readonly trustedHeader: string | null;
   private readonly isTrustedProxy: (addr: string) => boolean;
 
-  constructor(private readonly tokens: TokensService, private readonly users: UsersService, private readonly web: WebSessionsService, config: ConfigService) {
+  constructor(private readonly tokens: TokensService, private readonly users: UsersService, private readonly web: WebSessionsService, private readonly apps: AppsService, config: ConfigService) {
     const { LORE_AUTH_TRUSTED_HEADER: header, LORE_AUTH_TRUSTED_PROXIES: proxies } = config.env;
     this.trustedHeader = header ? header.toLowerCase() : null;
     this.isTrustedProxy = header && proxies ? parseTrustedProxies(proxies) : () => false;
@@ -50,6 +51,15 @@ export class AuthService {
     return this.fromBearer(c.bearer, c.ip);
   }
 
+  /** A connected app, acting as the person who connected it: their current state decides, on every request. */
+  private fromApp(bearer: string, ip: string): Principal {
+    const grant = this.apps.byAccessToken(bearer);
+    const user = grant && this.users.byId(grant.user_id);
+    if (!grant || !user) throw authError("invalid, expired or disconnected app token");
+    if (user.disabled_at) throw authError("this account is disabled");
+    return { user, token: this.tokens.credential(user.id, grant.client_name, `app-${grant.id}`), ip };
+  }
+
   /** A signed-in browser. Checked against the person's current state on every request. */
   private fromCookie(cookie: string, ip: string): Principal {
     const userId = this.web.userIdFor(cookie);
@@ -63,6 +73,7 @@ export class AuthService {
 
   private fromBearer(bearer: string | undefined, ip: string): Principal {
     if (!bearer) throw authError("missing bearer token");
+    if (bearer.startsWith("lorea_")) return this.fromApp(bearer, ip);
     const token = this.tokens.findLive(bearer);
     if (!token) throw authError("invalid or revoked token");
     const user = this.users.byId(token.user_id);
