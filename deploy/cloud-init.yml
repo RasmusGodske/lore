@@ -2,6 +2,7 @@
 # First-boot setup for a host running the knowledge-base orchestrator.
 # Provider-neutral: works anywhere that accepts cloud-init on Ubuntu 24.04.
 # Installs Docker, gVisor (runsc), Caddy, sqlite3, a firewall, and a deploy user.
+# Backups are made by lore itself to an S3 bucket (see deploy/README.md); nothing here schedules them.
 # Placeholders __DOMAIN__ and __SSH_KEY__ are substituted by deploy/create-server.sh.
 
 hostname: lore
@@ -14,7 +15,6 @@ packages:
   - git
   - ufw
   - sqlite3
-  - rsync
 
 users:
   - name: deploy
@@ -41,12 +41,11 @@ write_files:
       LORE_SANDBOX_RUNTIME=runsc
       # Release to run; see https://github.com/RasmusGodske/lore/releases
       LORE_VERSION=latest
-  - path: /etc/lore/backup.env
-    permissions: "0600"
-    content: |
-      # Filled in by hand (see deploy/README.md, "Backups").
-      # LORE_BACKUP_TARGET=u123456@u123456.your-storagebox.de:lore-backups
-      LORE_BACKUP_KEEP=14
+      # The address people and sign-in providers reach this server at (redirect addresses are made from it).
+      LORE_SERVER_PUBLIC_URL=https://__DOMAIN__
+      # Add by hand before the first start (see deploy/README.md, "The environment"):
+      #   LORE_SIGNIN_METHODS='[{"id":"google","kind":"google","name":"Google","issuer":"https://accounts.google.com","client_id":"...","client_secret":"..."}]'
+      #   LORE_SECRET_KEY=<a long random string, kept somewhere else too>
 
 runcmd:
   # Docker from Docker's repository (the Ubuntu package lags).
@@ -69,10 +68,7 @@ runcmd:
   # Firewall: SSH, HTTP (for the certificate challenge), HTTPS. Nothing else, ever.
   - ufw default deny incoming
   - ufw default allow outgoing
-  # Sandboxes sit on the internal bridge "lore-net". An internal Docker network cannot route out,
-  # but the host's own listeners are still reachable through the bridge; refuse all of that.
-  # ufw stops at the first matching rule, so this must come before the allows.
-  - ufw deny in on lore-net
+  # Sandboxes run with no network at all, so there is no bridge to firewall.
   - ufw allow 22/tcp
   - ufw allow 80/tcp
   - ufw allow 443/tcp
@@ -83,5 +79,5 @@ runcmd:
   - chown -R caddy:caddy /var/lib/caddy /etc/caddy
   - systemctl reset-failed caddy || true
   - systemctl restart caddy
-  - mkdir -p /srv/lore /var/backups/lore && chown deploy:deploy /srv/lore /var/backups/lore
+  - mkdir -p /srv/lore && chown deploy:deploy /srv/lore
   - touch /var/log/lore-cloud-init-done

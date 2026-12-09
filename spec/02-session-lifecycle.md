@@ -27,8 +27,8 @@ runs, then `committed`, `none`, `unmerged`, `fixed` or `failed` (`03-git-model.m
 
 ## Creating a session
 
-The request carries a bearer token, which identifies the user and the named token behind
-the call (see `04-interfaces.md`), the **slug of the knowledge base** to work in (required),
+The request carries a credential, which identifies the person and, where there is one, the token
+or connected app behind the call (see `04-interfaces.md`), the **slug of the knowledge base** to work in (required),
 and an optional free-text `purpose`, one line, which becomes the commit message. Optionally
 `read_only` and `branch` (a side branch to fix). All of it goes into the session record and the
 audit log.
@@ -147,7 +147,7 @@ One row in the `sessions` table of `lore.db`. Rendered as JSON, which is what
 }
 ```
 
-`user` and `token_label` come from the bearer token that created the session; `purpose` stays
+`user` and `token_label` come from the credential that created the session (a token's label, or the connected app's name); `purpose` stays
 free-text. `grant` is what the session may do (`read` for a read-only session), `changes` is
 what became of its work (`03-git-model.md`), and `branch` is the workspace's local branch name.
 The row also holds the container id, the workspace path, the creating IP, and, for a session
@@ -184,8 +184,9 @@ design, when sandboxes pushed. Commits are recorded by the orchestrator itself, 
 builds them (see `03-git-model.md`). The log of a session is readable by its owner and by
 administrators only.
 
-**OPEN** — retention. Audit logs are small (text) and their value is cumulative, so
-indefinite retention is the assumed default.
+**Retention.** Ended sessions, their commands and the activity log are kept for the
+`activity.retention_days` setting (default a year) and then removed by the server; the knowledge bases'
+own history, in git, is never touched. See `04-interfaces.md`, "What the administration pages read".
 
 ## Concurrency
 

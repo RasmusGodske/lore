@@ -1,147 +1,140 @@
 # lore
 
-A git-backed knowledge base that AI agents and humans read and write through sandboxed
-sessions. `lore-server` runs the sessions, and agents reach it over MCP. The design is in
+A shared knowledge base that AI agents and people use together. Knowledge is plain markdown in git
+repositories, one per **knowledge base**; agents read and write it through sandboxed sessions over MCP,
+people read it in a web UI, and an administrator runs everything from the same UI. The design is in
 [`spec/`](spec/README.md); this repository is its implementation.
 
-## Use an existing lore server
+- **Several knowledge bases** on one server. A **grant** (Read, or Read & write) per person per knowledge
+  base is checked on every call, so removing it stops that person's agents at once.
+- **People sign in with OpenID Connect** (Google, Authentik, Microsoft Entra ID, any other provider). Only
+  people an administrator has added can sign in; nothing is created by signing in.
+- **Agents connect by signing in.** Claude and any other MCP client connect to the server's `/mcp` address
+  as the person, through the standard MCP authorization flow; no token is copied by hand.
+- **A web UI** (Vue, served by the server itself) to browse knowledge bases and documents and their history,
+  see sessions, and, for administrators, manage people, grants, knowledge bases, sign-in methods, gateways,
+  backups and the activity log. It is read-only for knowledge: agents write, people read.
+- **Sandboxed sessions.** Each session is a copy of one knowledge base in a container with no network at all
+  (gVisor on a deployment). The agent only edits files; when the session closes, or has been idle for 30
+  minutes, lore commits them under the person's name and lands them on `main`, or keeps them on a side branch
+  if they conflict. There is no git remote and no command-line client.
+- **Backups to S3**, by lore itself, to a bucket you make with object lock.
 
-Someone running a server gives you its URL and a token. Give your agent the server as an MCP
-server:
+## Quick start (the compose stack)
+
+You need Docker and the compose plugin.
 
 ```bash
-claude mcp add --transport http lore https://lore.example.com/mcp --header "Authorization: Bearer <token>"
+docker compose up -d --build            # server on http://localhost:8480 (LORE_PUBLIC_PORT to change)
+docker compose logs orchestrator | grep 'Setup code'
 ```
 
-Tools it gets: `lore_knowledge_bases` (the ones you may use, with your grant), `lore_session_create`
-(always names a knowledge base), `lore_shell` (session_id, command), `lore_session_list`,
-`lore_session_close`, and `lore_guide`. The agent only edits files; closing the session (or 30 idle
-minutes) commits them under your name and lands them. The guide to how lore works arrives as the server's
-instructions on connect; the same text is `GET /guide` on the API. The Open Knowledge Format
-specification that documents follow is one step away from everywhere: `lore_guide` with topic
-`okf`, `/usr/share/lore/OKF-SPEC.md` inside any session, or `GET /guide/okf`. Nothing forces an agent to read it, and nothing is
-validated: a team reads once, writes its own conventions into its repository, and agents
-follow those. Lore does not dictate what a repository contains.
+The first start prints `Setup code: XXXX-XXXX (open /setup)` in the server's log while no administrator
+exists. Open `http://localhost:8480/setup`, enter the code and the first administrator's email address, and
+sign in with a provider. **That needs at least one sign-in method in the environment first**: set
+`LORE_SIGNIN_METHODS` (a JSON array; see [`deploy/README.md`](deploy/README.md), section 5) before the first
+start, with the redirect address `http://localhost:8480/auth/callback` registered at the provider. Without a
+provider, the break-glass is `docker compose exec orchestrator lore-admin user create <email> --admin`,
+which needs a sign-in method all the same to use the account in a browser.
 
-### Connect claude.ai
+Then, in the web UI under **Manage**: add people (by email address), create a knowledge base and give people
+grants on it, add more sign-in methods, and set up backups under Settings. The API is documented at `/docs`
+on the running server.
 
-claude.ai reaches the server from Anthropic's side rather than from your machine, so this needs
-a server on a public HTTPS address. In **Settings → Connectors → Add → Add custom connector**,
-give it a name and the URL `https://lore.example.com/mcp`, click **Next**, choose **no
-authentication**, and then add a custom header:
+Sandboxes run under `runc` locally; set `LORE_SANDBOX_RUNTIME=runsc` where gVisor is installed. The
+development stack with stand-in providers and a stand-in S3 is described below.
+
+## Connect Claude and other MCP clients
+
+Every signed-in person connects the same way; the server's address is `https://lore.example.com/mcp` (your
+server's public address plus `/mcp`).
+
+- **Claude Code**: `claude mcp add --transport http lore https://lore.example.com/mcp`, then `/mcp` in a
+  session and choose *Authenticate*. A browser opens: sign in, review what the app would reach (the knowledge
+  bases you have a grant on), and approve.
+- **claude.ai**: Settings > Connectors > Add custom connector, name it and give the URL
+  `https://lore.example.com/mcp`. The server must be reachable from the internet over HTTPS.
+- **Any other MCP client** that supports MCP authorization (dynamic client registration and PKCE) works the
+  same way; the server publishes its metadata at `/.well-known/oauth-authorization-server`.
+
+The app acts only as you: sessions it opens are attributed to you, and disabling you, removing a grant, or
+pressing Disconnect under **Your account > Connected apps** stops it on its next call.
+
+Tools the agent gets: `lore_knowledge_bases` (the ones you may use, with your grant),
+`lore_session_create` (always names a knowledge base), `lore_shell` (session_id, command),
+`lore_session_list`, `lore_session_close` and `lore_guide`. How lore works is sent as the server's
+instructions on connect (also `GET /guide`). The Open Knowledge Format specification that documents follow is
+one step away: `lore_guide` with topic `okf`, `GET /guide/okf`, or `/usr/share/lore/OKF-SPEC.md` inside any
+session. Nothing is validated and lore does not dictate what a repository contains: a team writes its own
+conventions into its repository and agents follow them.
+
+## Machine accounts and tokens
+
+A bot that belongs to nobody (a Slack agent, a script) is a **machine account**: an administrator creates it
+under **Manage > People** (or `POST /admin/users/machines`), which shows its first token once, and can mint
+more. A token is sent as `Authorization: Bearer <token>` to the HTTP API and `/mcp`; only a hash is kept and
+each can be revoked on its own. **People get no tokens**: they sign in. (Tokens issued by a first-version
+server keep working and are listed under the person's Connected apps.)
+
+Two other ways in exist for deployments that want them: a **gateway** that passes on each caller's own token
+(Manage > Settings > Gateways), and a **login proxy** that names the person in a header
+(`LORE_AUTH_TRUSTED_HEADER`, `LORE_AUTH_TRUSTED_PROXIES`). Both are in
+[`deploy/README.md`](deploy/README.md) and spec 04. A browser session's requests that change something must
+carry the header `X-Lore-Csrf: 1`.
+
+## Repository layout
 
 ```
-Authorization: Bearer <token>
-```
-
-The "no authentication" choice refers to OAuth, which lore does not implement; the header is
-what authenticates, and the connector dialog only offers the header field once OAuth is
-declined. Mint a token for this alone (`POST /users/{id}/tokens`, or `lore-admin token create
-<user> claude-ai` on the server), so it can be revoked on its own: it
-lives in Anthropic's connector configuration rather than on a machine you control, and every
-session it opens is attributed to its user in the audit log.
-
-### Behind a login proxy
-
-A deployment that already signs people in with a proxy can let it vouch for them: set
-`LORE_AUTH_TRUSTED_HEADER` to the header that carries the identity and
-`LORE_AUTH_TRUSTED_PROXIES` to the proxy's address, and the person it names is the user, created
-on first sight and named in the audit log. Tokens keep working beside it. The proxy must be the
-only route to the server; see [`deploy/README.md`](deploy/README.md), section 4.1.
-
-Everything below is for running or developing the server.
-
-```
-packages/server/     NestJS orchestrator: knowledge bases and grants, sessions, exec, commit on close, HTTP API, MCP, lore-admin
+spec/                the design: overview, architecture, session lifecycle, git model, interfaces, knowledge format, web UI
+packages/server/     NestJS orchestrator: knowledge bases and grants, sessions, sign-in, MCP authorization, backups, HTTP API, MCP, lore-admin
+packages/web/        the web UI (Vue 3, shadcn-vue, Tailwind), built to static files the server serves; Playwright tests in e2e/
 sandbox/Dockerfile   the agent's environment (git, ripgrep, jq, python3, coreutils)
 seed/                initial contents of a new knowledge base (an OKF bundle root)
+vendor/okf/          the vendored OKF specification
 openapi.json         the HTTP contract, generated from the server
-docker-compose.yml   local run; the same shape deploys to the VM with LORE_SANDBOX_RUNTIME=runsc
-deploy/              VM deployment: cloud-init, server creation, Caddy, backups, the guide
-.devcontainer/       everything a contributor needs; docker-in-docker, stack started on create
-data/                created on first run: kb/<slug>.git (bare, one per knowledge base), checkouts/<slug> (read-only checkout of main), lore.db, sessions/
+docker-compose.yml   the stack; the same shape deploys to the VM with LORE_SANDBOX_RUNTIME=runsc
+deploy/              VM deployment: cloud-init, server creation, Caddy, backups and restore, upgrade from the first version
+dev/                 development stand-ins (two OIDC providers, an S3 with object lock, a gateway) and dev/demo, a second server with fictional data
+.claude/skills/      the deploy-lore skill: an agent's guide to a full setup
+.devcontainer/       everything a contributor needs; docker-in-docker, stack started on create (admin user `dev`)
+data/                created on first run: kb/<slug>.git (bare, one per knowledge base), checkouts/<slug> (read-only checkout of main), lore.db, secret.key, sessions/
 ```
 
-## Develop in the devcontainer
+## Develop and test
 
-Open the repo in VS Code and choose "Reopen in Container". The container has node 22, git,
-docker-in-docker, sqlite3, ripgrep, jq, python3, gh, claude and omp baked in; on first open
-it installs dependencies, builds the images, starts the stack inside its own Docker daemon,
-creates an admin user `dev`, and registers the MCP server with Claude
-Code. Sandboxes run under `runc` there, since gVisor cannot run inside a nested daemon.
-
-## Run locally without the devcontainer
+Open the repo in VS Code and choose "Reopen in Container": the container has node 22, docker-in-docker and
+the tools, installs dependencies, builds, starts the stack and creates an admin `dev`. Or, anywhere with
+Docker and node 22:
 
 ```bash
-docker compose up -d --build
-docker compose exec orchestrator lore-admin user create <you> --admin
-docker compose exec orchestrator lore-admin token create <you> laptop     # prints the token once
+npm install && npm run build               # builds the web UI, then the server
+npm test                                   # isolated tier: unit and conventions tests, no Docker
+dev/up.sh && dev/lore-up.sh                # the stand-ins, then the stack wired to them
+npm run test:stack -w packages/server      # stack tier: real sessions, sign-in, S3 and gateway tests
+npm run test:e2e                           # Playwright against the running stack
+npm run openapi                            # after changing a route or DTO: openapi.json and the web's api-types.ts
 ```
 
-An administrator then creates a knowledge base and grants people access to it
-(`POST /knowledge-bases`, `PUT /knowledge-bases/<slug>/grants/<user-id>`; see `/docs`).
-
-The orchestrator listens on `localhost:8480` (`LORE_PUBLIC_PORT` changes it) and serves its API
-documentation at `/docs`. Sandboxes run under `runc` locally; set `LORE_SANDBOX_RUNTIME=runsc`
-where gVisor is installed.
-
-## Administer the server
-
-Managing the server is admin-only and nothing an agent uses: the `/admin` routes of the HTTP
-API (documented at `/docs`), and `lore-admin` inside the orchestrator container, which stays as
-the break-glass path and creates the first admin:
-
-```bash
-docker compose exec orchestrator lore-admin user create alice
-docker compose exec orchestrator lore-admin token create alice laptop
-```
-
-## Tests
-
-```bash
-npm test                                   # isolated tier: unit tests and the conventions test, no Docker
-npm run test:stack -w packages/server      # stack tier: real sessions against the running compose stack
-```
-
-Tests live beside their subject (`*.spec.ts`) and declare their own cost; the stack tier skips
-itself unless `LORE_TEST_URL` and `LORE_TEST_ADMIN_TOKEN` are set. `packages/server/test/conventions`
-holds rules about the codebase itself, such as module boundaries.
-
-## How it holds together
-
-- One server holds several knowledge bases; a grant (Read, or Read & write) per person per
-  knowledge base is checked on every call, so removing it stops their agents at once.
-- Each session is a `git clone` of a knowledge base's `main`, bind-mounted into a fresh container
-  with no network at all. Commands run there with `docker exec`, stdin streamed in when provided.
-- Nothing is pushed. When a session closes or has been idle for 30 minutes, lore builds one
-  commit from the workspace files, authored by the person, and lands it under a lock: a
-  fast-forward, or an in-memory merge with `main`. A conflict leaves `main` alone and keeps the
-  commit on `unmerged/<session>`, to be fixed in a session opened on that branch.
-- Users, tokens, knowledge bases, grants, sessions and audit events are rows in `data/lore.db` (SQLite). Every audit row
-  records who acted, from which IP, and up to 64 KB of each stream.
-- The server is organised as NestJS modules under `packages/server/src/modules/`, each with a
-  README saying what it hides and an `index.ts` that is its only importable surface.
+[`AGENTS.md`](AGENTS.md) has the conventions that are enforced and the things that have already bitten us.
+`dev/demo/README.md` describes the demo server.
 
 ## Deploy on a VM
 
-See [`deploy/README.md`](deploy/README.md): one Ubuntu server with Docker, gVisor and Caddy,
-created from `deploy/cloud-init.yml`, running the published images from
-`ghcr.io/rasmusgodske/lore-server` and `lore-sandbox`, with nightly backups.
+See [`deploy/README.md`](deploy/README.md): one Ubuntu server with Docker, gVisor and Caddy, created from
+`deploy/cloud-init.yml`, running the published images from `ghcr.io/rasmusgodske/lore-server` and
+`lore-sandbox`; the environment; the backup bucket with object lock; restore; the secret key; and upgrading
+from the first version. `.claude/skills/deploy-lore/SKILL.md` guides an agent through the whole setup.
 
-## Releases
+A version tag publishes the images (`git tag v0.1.0 && git push origin v0.1.0` runs the tests and pushes both
+images to the GitHub Container Registry; see `.github/workflows/release.yml`).
 
-A version tag publishes the images: `git tag v0.1.0 && git push origin v0.1.0` runs the tests
-and pushes both images to the GitHub Container Registry. See `.github/workflows/release.yml`.
+## Browse the knowledge as files
 
-## Browse the knowledge directly
-
-`data/checkouts/<slug>/` is a checkout of a knowledge base's `main` that the orchestrator refreshes
-on boot and after every landing. Open it in an editor or Obsidian, grep it, but do not edit it: it is overwritten
-on the next landing. Writes go through a session.
+`data/checkouts/<slug>/` is a checkout of a knowledge base's `main` that the server refreshes on boot and
+after every landing. Open it in an editor or Obsidian, or grep it, but do not edit it: it is overwritten on the
+next landing. Writes go through a session.
 
 ```bash
 ls data/checkouts/<slug>
-git clone data/kb/<slug>.git /tmp/lore && ls /tmp/lore
 git --git-dir=data/kb/<slug>.git log --oneline main
-sqlite3 data/lore.db 'select ts, session_id, op, cmd, exit_code from audit_events order by id desc limit 20'
 ```
