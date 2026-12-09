@@ -367,3 +367,38 @@ believe something the provider did not sign, and cannot speak for someone who is
 
 Disabling a gateway, removing a person, or removing a grant takes effect on the next call. A token
 that looks like a JWT but matches no gateway's issuer is refused.
+
+## Backups
+
+lore backs itself up to **any S3 bucket** (Scaleway, AWS, anything that speaks the S3 API); there is
+no git remote to sync to. The settings (`backups.*`, in the UI or as `LORE_BACKUPS_*`) are the
+endpoint, region, bucket, key prefix, access key id and secret access key, how often (default every
+hour) and how long to keep backups (default 90 days).
+
+- **What a backup is**: one `lore-backup-<time>.tar.gz` holding a consistent snapshot of the database,
+  a git bundle of every knowledge base with all its branches (side branches included), and a manifest.
+  Workspaces of open sessions are scratch and are not included.
+- **The secret key is never in a backup.** The database holds saved secrets (the S3 secret key, sign-in
+  client secrets) only *encrypted*, with `LORE_SECRET_KEY` or the `secret.key` file in the data
+  directory. **Keep that key somewhere else** (a password manager, the deployment's secret store). A
+  restore without it brings everything back, and the secrets show as "needs re-entering": the server
+  runs, and an administrator types them again.
+- **Undeletable is the bucket's job.** Turn on object lock in compliance mode when the bucket is made
+  (the deployment guide has the steps). lore **reads** the lock (`GetObjectLockConfiguration`) and warns
+  on the Settings page when it is off or has no default retention; it never sets or changes it. On a
+  bucket with object lock, each backup is written with a retention to the same horizon as "Keep backups
+  for", and lore never deletes anything younger than that.
+- **Retention is lore's job too.** After each backup lore removes backups older than the setting. On a
+  locked bucket the lock refuses early deletes; that is logged, not an error. A lifecycle rule on the
+  bucket is still worth having as a safety net.
+- **Does it work?** `GET /admin/backups` says: the last backup, the last failure, and the lock.
+  `POST /admin/backups/test` ("Test connection") writes, reads and removes a small file. A failed
+  backup is recorded in the activity log and retried at most every ten minutes.
+- **Restoring** is `lore-admin backup restore <file or key>` inside the server's container, with the
+  server stopped and `LORE_DATA_DIR` empty (`--force` replaces an existing database). It rebuilds the
+  database and each knowledge base's repository from its bundle, verifying `main` against the
+  manifest; the browsable checkouts are rebuilt when the server starts. `lore-admin backup list`
+  shows what is in the bucket. A knowledge base whose repository is missing is never made up at
+  boot: the server says so in its log and leaves it.
+- **One lore server per Docker daemon.** A starting server removes sandbox containers it does not
+  know, so two servers on one daemon would remove each other's.

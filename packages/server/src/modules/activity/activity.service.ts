@@ -21,6 +21,11 @@ export class ActivityService {
       .get(...(method ? [kind, method] : [kind])) as unknown as ActivityRow | undefined;
   }
 
+  /** The newest event of a kind, successful or not. */
+  last(kind: ActivityKind): ActivityRow | undefined {
+    return this.db.conn.prepare("SELECT * FROM activity_events WHERE kind = ? ORDER BY id DESC LIMIT 1").get(kind) as unknown as ActivityRow | undefined;
+  }
+
   /** Delete what is older than the retention. */
   purgeBefore(iso: string): number {
     return this.db.conn.prepare("DELETE FROM activity_events WHERE ts < ?").run(iso).changes as number;

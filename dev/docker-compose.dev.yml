@@ -27,6 +27,7 @@ services:
       S3DATA: file
       S3METADATA: file
       REMOTE_MANAGEMENT_DISABLE: "1"
+      ENDPOINT: "s3"
     volumes: ["s3data:/usr/src/app/localData", "s3meta:/usr/src/app/localMetadata"]
     ports: ["${DEV_S3_PORT:-8000}:8000"]
   gateway:

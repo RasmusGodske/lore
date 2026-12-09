@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { DatabaseService, now } from "../database";
 import { shortId } from "../auth";
 import { badRequest, TransportError } from "../api";
@@ -13,8 +13,19 @@ export const slugFrom = (name: string) =>
 
 /** Knowledge bases and the grants on them. Who may do what is decided in AccessService. */
 @Injectable()
-export class KnowledgeBasesService {
+export class KnowledgeBasesService implements OnModuleInit {
+  private readonly log = new Logger(KnowledgeBasesService.name);
   constructor(private readonly db: DatabaseService, private readonly repos: GitRepoService) {}
+
+  /** On boot: every knowledge base has its repository and a current browsable checkout (after a restore, the checkouts are missing). */
+  async onModuleInit() {
+    for (const kb of this.list()) {
+      // A missing repository is never made up here: that would hide a lost one behind a fresh empty knowledge base.
+      if (!this.repos.exists(kb.slug)) { this.log.error(`the repository of '${kb.slug}' is missing from the data directory; restore it from a backup`); continue; }
+      try { await this.repos.ensureRepo(kb.slug); }
+      catch (e) { this.log.error(`could not prepare '${kb.slug}': ${e instanceof Error ? e.message : String(e)}`); }
+    }
+  }
 
   list(): KnowledgeBaseRow[] {
     return this.db.conn.prepare("SELECT * FROM knowledge_bases ORDER BY name").all() as unknown as KnowledgeBaseRow[];
