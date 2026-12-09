@@ -11,13 +11,13 @@ decide which one is wrong; do not quietly work around it.
 ```
 spec/                 design: overview, architecture, session lifecycle, git model, interfaces, knowledge format
 packages/server/      NestJS orchestrator. src/modules/<name>/README.md says what each module hides
-sandbox/Dockerfile    the agent's environment inside a session
-seed/                 initial contents of the knowledge repository: an OKF bundle root (index.md) and nothing else
+sandbox/Dockerfile    the agent's environment inside a session (no network)
+seed/                 initial contents of a new knowledge base: an OKF bundle root (index.md) and nothing else
 openapi.json          the HTTP contract, generated from the server
 docker-compose.yml    local stack; the VM uses the same shape with LORE_SANDBOX_RUNTIME=runsc
 deploy/               VM deployment: cloud-init, create-server.sh (Hetzner API), backup/restore, deploy/README.md
 .devcontainer/        the contributor box: docker-in-docker, stack started on create (admin user `dev`)
-data/                 runtime state (gitignored): knowledge.git (bare), main/ (read-only checkout), lore.db, sessions/
+data/                 runtime state (gitignored): kb/<slug>.git (bare, one per knowledge base), checkouts/<slug> (read-only checkout of main), lore.db, sessions/
 ```
 
 lore does not dictate what a knowledge repository contains. The seed is an empty OKF bundle
@@ -68,9 +68,11 @@ with the NestJS binding written from this repo. The parts a test will fail you o
 
 ## Things that bit us, so you don't rediscover them
 
-- **Git quarantines pushed objects during pre-receive.** You cannot point `main` at a pushed
-  commit from pre-receive. Landing happens in post-receive, made race-free by the orchestrator's
-  push lock (`PushLockService`). Do not reintroduce a compare-and-swap in pre-receive.
+- **Never move `main` outside the landing step.** Landing (`GitRepoService.commitAndLand`) runs
+  under the orchestrator's lock (`PushLockService`), which is what keeps `main` from moving between
+  the decision (fast-forward or merge) and the update. The commit is built with the bare
+  repository as git dir and the workspace only as work tree, with a private index: the sandbox
+  owns the workspace's `.git`, so nothing in it may be read or executed.
 - **CommonJS import cycles crash Nest at boot** with `X is not a function` / undefined
   providers. The `api` module imports nothing from other modules for this reason; keep the
   module graph a DAG (the conventions test checks it).
@@ -78,34 +80,31 @@ with the NestJS binding written from this repo. The parts a test will fail you o
   inside the class, not as a constructor argument.
 - **Decorated classes must be imported as values**, never `import type`.
 - **Port 8080 was taken on the author's laptop.** The stack publishes on 8480; 8080 stays the
-  internal port sandboxes use to reach `lore-server` for `git push`.
+  orchestrator's internal port.
 - **`LORE_HOST_DATA_DIR` must be the host path** of `data/`, because sandbox bind mounts are
   created by the host daemon, not by the orchestrator container. Compose sets it from `$PWD`.
   Inside the devcontainer the daemon is docker-in-docker and sees the workspace at the same
   path, so the default just works there.
-- **The sandbox network is internal** (no internet). An agent running on the same machine as
-  Docker can bypass the session with `docker cp`; on the VM it cannot. The sanctioned bulk
-  path is stdin, through `POST /sessions/{id}/exec/stdin`.
-- **Under gVisor, sandboxes cannot use Docker's embedded DNS.** `lore-server` never resolved
-  from a `runsc` sandbox. The orchestrator pins its own address on `lore-net` into each sandbox's
-  hosts file (`DockerService`), taken from its container record, not from a name lookup, which
-  returns its address on the *default* network that sandboxes cannot reach.
-- **An internal Docker network still reaches the host.** From a sandbox, the bridge gateway is
-  the host, and its SSH and Caddy answered. The bridge has a fixed name (`lore-net`) so the host
-  firewall can refuse everything arriving from it; on ufw that rule must be inserted *before*
-  the allow rules, because ufw stops at the first match.
+- **Sandboxes have no network at all** (`--network none`), so there is nothing to firewall and no
+  name to resolve. An agent running on the same machine as Docker can bypass the session with
+  `docker cp`; on the VM it cannot. The sanctioned bulk path is stdin, through
+  `POST /sessions/{id}/exec/stdin`.
+- **Access is decided in one place.** `AccessService` (module `knowledge`) is asked on every call;
+  do not cache its answers and do not add a second check elsewhere. A person without a grant is
+  told "not found", as for a missing knowledge base. Administrators get no content access from
+  the flag alone.
 - **Never delete ufw rules by number in a loop.** Rule numbers shift after each deletion; a loop
   that deleted "rule 1 until the bridge rule is gone" removed the SSH, HTTP and HTTPS allows and
   locked the VM out (recovered through the provider's rescue system by setting `ENABLED=no` in
-  `/etc/ufw/ufw.conf` on the disk). Delete by specification (`ufw delete deny in on lore-net`)
+  `/etc/ufw/ufw.conf` on the disk). Delete by specification (`ufw delete deny in on <interface>`)
   or rebuild the whole rule set with `ufw --force reset` followed by the rules in order.
 - **The stack tier writes to `main`.** It was once run against the production VM through a tunnel
   and left test documents in the real knowledge base. `stackTier()` now refuses non-local URLs
   unless `LORE_TEST_ALLOW_REMOTE=1`; only set that for a disposable server.
 - **`printf` treats a leading `---` as an option.** Frontmatter written from a shell needs
   `printf -- '---\n...'` or a heredoc.
-- The **push audit row is written before the push response ends**, so a log read right after
-  `git push` returns sees it. Keep it that way (there is a stack test for it).
+- The **commit audit row is written before the close call returns**, so a log read right after
+  `lore_session_close` sees it, and the session's `changes` is already final. Keep it that way.
 
 ## Releasing
 

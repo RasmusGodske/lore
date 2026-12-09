@@ -51,20 +51,33 @@ export class Api {
   execStdin(id: string, command: string, stdin: Buffer) {
     return this.call("POST", `/sessions/${id}/exec/stdin`, undefined, { "x-lore-command": encodeURIComponent(command) }, stdin);
   }
-  async createSession(purpose: string): Promise<string> {
-    const r = await this.call("POST", "/sessions", { purpose });
+  async createSession(kb: string, purpose: string, extra: Record<string, unknown> = {}): Promise<string> {
+    const r = await this.call("POST", "/sessions", { knowledge_base: kb, purpose, ...extra });
     if (r.status !== 201) throw new Error(`session create failed: ${r.text}`);
     return r.json.id;
   }
   close(id: string) { return this.call("DELETE", `/sessions/${id}`); }
 }
 
-/** A throwaway user with its own token, so tests never share identities. */
-export async function freshUser(stack: Stack, opts: { admin?: boolean } = {}): Promise<{ api: Api; name: string; userId: string }> {
+/** A throwaway knowledge base (slug returned), so tests never share files. */
+export async function freshKb(stack: Stack, description = "a test knowledge base"): Promise<string> {
   const admin = new Api(stack.url, stack.adminToken);
-  const name = `t-${randomBytes(3).toString("hex")}`;
+  const slug = `t-${randomBytes(3).toString("hex")}`;
+  const r = await admin.call("POST", "/knowledge-bases", { name: `Test ${slug}`, slug, description });
+  if (r.status !== 201) throw new Error(`could not create test knowledge base: ${r.text}`);
+  return slug;
+}
+
+/** A throwaway user with its own token and, optionally, a grant on knowledge bases, so tests never share identities. */
+export async function freshUser(stack: Stack, opts: { admin?: boolean; grants?: Record<string, "read" | "write">; email?: boolean } = {}): Promise<{ api: Api; name: string; userId: string }> {
+  const admin = new Api(stack.url, stack.adminToken);
+  const name = opts.email === false ? `t-${randomBytes(3).toString("hex")}` : `t-${randomBytes(3).toString("hex")}@example.com`;
   const user = await admin.call("POST", "/admin/users", { name, admin: !!opts.admin });
   if (user.status !== 201) throw new Error(`could not create test user: ${user.text}`);
+  for (const [slug, level] of Object.entries(opts.grants ?? {})) {
+    const g = await admin.call("PUT", `/knowledge-bases/${slug}/grants/${user.json.id}`, { level });
+    if (g.status !== 200) throw new Error(`could not grant: ${g.text}`);
+  }
   const token = await admin.call("POST", `/admin/users/${user.json.id}/tokens`, { label: "test" });
   if (token.status !== 201) throw new Error(`could not mint test token: ${token.text}`);
   return { api: new Api(stack.url, token.json.token), name, userId: user.json.id };

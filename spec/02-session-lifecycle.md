@@ -16,38 +16,41 @@ empty. The knowledge base tells you how to restructure itself.
 ## States
 
 ```
-  created ──► active ──► committing ──► closed
-                 │            │
-                 │            └──► conflict ──► active   (agent resolves, retries)
+  created ──► active ──► closed     (explicit close, changes committed or kept aside)
                  │
-                 ├──► expired  (idle timeout, reaped)
-                 └──► failed   (sandbox died, orchestrator error)
+                 ├──► expired  (idle timeout, closed by the reaper the same way)
+                 └──► failed   (sandbox died, creation or committing failed)
 ```
+
+Separately, every session has a `changes` value saying what became of its work: `open` while it
+runs, then `committed`, `none`, `unmerged`, `fixed` or `failed` (`03-git-model.md`).
 
 ## Creating a session
 
 The request carries a bearer token, which identifies the user and the named token behind
-the call (see `04-interfaces.md`), plus an optional free-text `purpose`. All of it goes
-into the session record and the audit log.
+the call (see `04-interfaces.md`), the **slug of the knowledge base** to work in (required),
+and an optional free-text `purpose`, one line, which becomes the commit message. Optionally
+`read_only` and `branch` (a side branch to fix). All of it goes into the session record and the
+audit log.
 
 The orchestrator:
 
-1. **Generates a session ID.** Short, URL-safe, unambiguous in a branch name. e.g. `k7m2xq`.
-2. **Prepares the workspace** at `/srv/lore/sessions/<id>/` with a local `git clone` of the
-   bare repo. Simple, fully self-contained, costs a copy — cheap enough for a markdown repo
-   that `git worktree add` was not worth its shared state.
-3. **Creates the session branch**: `session/<id>`, branched from current `main`.
-4. **Mints a random per-session git token** and rewrites `origin` to
-   `http://lore-server:8080/git/<git-token>/knowledge.git`. Only a hash of the token
-   is stored (see `03-git-model.md`).
-5. **Starts the sandbox container** with the workspace bind-mounted at `/workspace` and
-   `LORE_SESSION_ID` set.
-6. **Inserts the session row** into `/srv/lore/lore.db`, including the client IP the request
-   came from, and records a `create` audit event.
-7. **Returns the session ID.**
+1. **Checks access.** The person needs at least a Read grant on the knowledge base; without one
+   the answer is "not found", as for a slug that does not exist. An archived knowledge base
+   cannot be opened. A Read grant, or `read_only`, makes the session read-only.
+2. **Generates a session ID.** Short, URL-safe, e.g. `k7m2xq`.
+3. **Prepares the workspace** at `<data>/sessions/<id>/` with a local `git clone` of the
+   knowledge base's bare repository (`main`, or the side branch when `branch` is given), on a
+   local branch `session/<id>`. Its `origin` points nowhere reachable. The workspace is handed
+   to the sandbox's user (uid 1000).
+4. **Starts the sandbox container** with the workspace bind-mounted at `/workspace`, no
+   network, and `LORE_SESSION_ID` set.
+5. **Inserts the session row** into `lore.db`, including the client IP the request came from,
+   the commit the workspace started from (`base_commit`), and records a `create` audit event.
+6. **Returns the session ID.**
 
-The agent now has an ordinary git checkout at `/workspace`. It does not need to know it is
-a branch of anything, or that a sandbox exists.
+The agent now has an ordinary checkout at `/workspace`. It does not need to know it is
+a branch of anything, or that a sandbox exists, and it never needs to run `git` to save.
 
 ## Running commands
 
@@ -81,79 +84,79 @@ from the boundary, not from inspecting the command.
 
 ## Landing changes
 
-The agent commits on its own branch and pushes. The orchestrator does not perform merges
-and does not resolve conflicts. See `03-git-model.md` for the full mechanics; from the
-session's point of view:
+The agent does nothing to land its work. It edits files in `/workspace`; when the session ends,
+lore commits them and lands the commit (see `03-git-model.md` for the mechanics). From the
+session's point of view: write the files, then `lore_session_close`, or just stop, since 30 idle
+minutes does the same.
 
-```bash
-git add -A
-git commit -m "Document nightly import job after incident review"
-git push origin session/k7m2xq
-```
-
-A push that cannot fast-forward `main` is rejected by the server-side hook with a standard
-git error. The agent does what any developer does: fetch, merge latest `main`, resolve
-conflict markers in the files, push again. No custom conflict format, no orchestrator
-involvement. An accepted push is fast-forwarded onto `main` by a `post-receive` hook, with
-pushes serialized by the orchestrator so that step cannot race (see `03-git-model.md`).
+If someone else changed the same lines meanwhile, the commit is kept on a side branch and the
+session says `unmerged`; opening a session on that branch is how it is fixed.
 
 ## Ending a session
 
-**Explicit close.** Agent signals it is done. Orchestrator stops and removes the container,
-writes the workspace snapshot described below to the audit log, deletes the workspace, and
-marks the session closed with `close_reason = explicit`.
+**Explicit close** (`lore_session_close`, `DELETE /sessions/{id}`; owner or admin). The
+orchestrator stops and removes the container, builds one commit from the workspace and lands
+it (`03-git-model.md`), deletes the workspace, and marks the session closed with
+`close_reason = closed by caller`.
 
-**Idle timeout.** A reaper runs periodically (hourly is plenty) and closes any session with
-no command activity for longer than the timeout, the same way, with `close_reason = idle`.
-**24 hours** is the working default.
+**Idle timeout.** A reaper runs every `LORE_REAPER_INTERVAL_MINUTES` (default 1) and closes any
+session with no command activity for longer than `LORE_IDLE_TIMEOUT_MINUTES` (default **30**),
+the same way, with state `expired`. Unlike in the first design, an idle session's work is not
+thrown away: it is committed like any other. What the agent forgot to close still lands.
 
-**On close and on reap, unpushed work is discarded.** Deliberate. If a session sat
-untouched for a day, whatever was in progress was not going anywhere. Log what was lost —
-a `git status` snapshot, a diffstat, and the list of unpushed commits written into the
-audit log before deletion — so it is visible after the fact without keeping the data around.
+**What is committed.** Only a session that may write and whose person still has write access
+at that moment. A read-only session (a Read grant, or `read_only` at creation) never commits;
+its `changes` is `none`. If the person lost write access, or was disabled, before the close, the
+work is discarded and a `commit` audit event with `result: discarded` says why.
 
-**Workspaces.** Explicit close deletes the workspace immediately. The reaper also removes
-any workspace still on disk for a session that has been closed, expired, or failed for
-longer than the idle window; a failed session deliberately keeps its workspace until then so
-the wreckage can be inspected.
+**If committing fails** the session is marked `failed` with `changes: failed`, a `fail` audit
+event records the error, and the **workspace is kept for 24 hours** so an operator can look at
+it; the reaper removes it afterwards. The same holds for a session whose sandbox died. A session whose creation failed has its workspace removed at once.
 
-Pushed branches are not deleted by the reaper. An unmerged `session/<id>` branch is a
-legitimate state: work that exists but has not landed. Prune merged session branches
-separately.
+**Workspaces.** A successful close deletes the workspace immediately. The reaper removes any
+workspace still on disk for a session that failed more than 24 hours ago.
+
+On boot the orchestrator reconciles: a live session whose container is gone is marked failed,
+and a stray sandbox container with no live session is removed.
 
 ## Session record
 
-One row in the `sessions` table of `/srv/lore/lore.db`. Rendered as JSON, which is what
+One row in the `sessions` table of `lore.db`. Rendered as JSON, which is what
 `GET /sessions` and `GET /sessions/{id}` return:
 
 ```json
 {
   "id": "k7m2xq",
-  "state": "active",
+  "state": "closed",
+  "knowledge_base": "support",
+  "grant": "write",
+  "changes": "unmerged",
+  "unmerged_branch": "unmerged/k7m2xq",
+  "commit": "5d0c...",
   "branch": "session/k7m2xq",
-  "container_id": "3f9a...",
-  "workspace": "/srv/lore/sessions/k7m2xq",
-  "user": "alice",
+  "user": "alice@example.com",
+  "user_id": "3f2c",
   "token_label": "claude-code-laptop",
-  "created_ip": "10.0.0.5",
-  "git_token_hash": "sha256:9c1e...",
+  "purpose": "Work out why the nightly import skipped a run",
+  "read_only": false,
+  "base_commit": "a1b2c3d",
   "created_at": "2026-09-03T09:14:22Z",
   "last_activity_at": "2026-09-03T09:31:05Z",
-  "closed_at": null,
-  "close_reason": null,
-  "base_commit": "a1b2c3d",
-  "metadata": {
-    "purpose": "Work out why the nightly import skipped a run"
-  }
+  "closed_at": "2026-09-03T09:40:00Z",
+  "close_reason": "closed by caller"
 }
 ```
 
-`user` and `token_label` come from the bearer token that created the session and replace
-any free-text actor field; `created_ip` is the client address the request came from
-(`X-Forwarded-For` behind the reverse proxy on the VM); `purpose` stays free-text.
-`close_reason` is one of `explicit`, `idle`, `failed`. The row lives in SQLite, not memory,
-so the orchestrator survives a restart. On boot, reconcile every row against actual
-container state and mark orphans failed.
+`user` and `token_label` come from the bearer token that created the session; `purpose` stays
+free-text. `grant` is what the session may do (`read` for a read-only session), `changes` is
+what became of its work (`03-git-model.md`), and `branch` is the workspace's local branch name.
+The row also holds the container id, the workspace path, the creating IP, and, for a session
+fixing a side branch, the branch it started from and the `main` it saw when it opened. The row
+lives in SQLite, not memory, so the orchestrator survives a restart.
+
+**Who sees it.** A session, its commands and its audit log are visible only to its owner and to
+administrators. Anyone else gets "not found". Listing returns your own sessions; an
+administrator lists everyone's.
 
 ## Audit log
 
@@ -168,15 +171,18 @@ Binary stdin (a tar stream) is noted as `<binary, N bytes>` rather than stored.
 {"ts":"2026-09-03T09:15:01Z","session":"k7m2xq","op":"exec","user_id":"3f2c","token_id":"9b7e","ip":"10.0.0.5","cmd":"rg -l 'nightly import' topics/","exit":0,"ms":34,"stdout_bytes":128}
 {"ts":"2026-09-03T09:15:40Z","session":"k7m2xq","op":"exec","user_id":"3f2c","token_id":"9b7e","ip":"10.0.0.5","cmd":"cat topics/nightly-import/schedule.md","exit":1,"ms":8,"stderr":"cat: topics/nightly-import/schedule.md: No such file or directory"}
 {"ts":"2026-09-03T09:15:58Z","session":"k7m2xq","op":"exec","user_id":"3f2c","token_id":"9b7e","ip":"10.0.0.5","cmd":"tar -x -C talks","exit":0,"ms":41,"stdin_bytes":204800,"stdin":"<binary, 204800 bytes>"}
-{"ts":"2026-09-03T09:16:12Z","session":"k7m2xq","op":"push","user_id":"3f2c","token_id":"9b7e","ip":"10.0.0.5","branch":"session/k7m2xq","result":"rejected","reason":"non-fast-forward"}
+{"ts":"2026-09-03T09:40:00Z","session":"k7m2xq","op":"unmerged","branch":"unmerged/k7m2xq","commit":"5d0c...","author":"alice@example.com"}
 ```
 
 Record failures as carefully as successes. Failed reads and empty searches are the most
 informative signal about structural gaps in the knowledge base.
 
 Output beyond the first 64 KB per stream is not kept; the byte counts and the `truncated`
-flag record that it existed. Push events are recorded by the orchestrator itself, since
-every push passes through its git endpoint (see `03-git-model.md`).
+flag record that it existed. The operations are `create`, `exec`, `commit` (landed or
+discarded), `unmerged`, `close`, `reap` and `fail`; rows with `push` exist only from the first
+design, when sandboxes pushed. Commits are recorded by the orchestrator itself, since it
+builds them (see `03-git-model.md`). The log of a session is readable by its owner and by
+administrators only.
 
 **OPEN** — retention. Audit logs are small (text) and their value is cumulative, so
 indefinite retention is the assumed default.
@@ -184,6 +190,7 @@ indefinite retention is the assumed default.
 ## Concurrency
 
 Two sessions editing the same file is expected to be rare at current team size, but the
-design handles it rather than assuming it away. Each session has its own workspace and its
-own branch, so they never interfere while working. The only interaction point is the push,
-and git resolves it there. No locking anywhere.
+design handles it rather than assuming it away. Each session has its own workspace, so they
+never interfere while working. The only interaction point is the landing at close, where
+lore merges what it can and keeps the rest on a side branch. Landings are serialized by one
+lock; nothing else locks.

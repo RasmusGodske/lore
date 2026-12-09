@@ -52,6 +52,7 @@ export class AuthService {
     if (!token) throw authError("invalid or revoked token");
     const user = this.users.byId(token.user_id);
     if (!user) throw authError("token has no user");
+    if (user.disabled_at) throw authError("this account is disabled");
     this.tokens.touch(token.id);
     return { user, token, ip };
   }
@@ -61,6 +62,7 @@ export class AuthService {
     const name = identity.trim().toLowerCase();
     if (!UsersService.validName(name)) throw authError(`the ${this.trustedHeader} header names '${name}', which is not a valid user name`);
     const user = this.users.byName(name) ?? this.users.create(name, false);
+    if (user.disabled_at) throw authError("this account is disabled");
     const token = this.tokens.proxyCredential(user.id);
     if (token.revoked_at) throw authError(`proxy sign-in for '${name}' was revoked`);
     this.tokens.touch(token.id);

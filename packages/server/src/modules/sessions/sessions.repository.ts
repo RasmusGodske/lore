@@ -1,41 +1,52 @@
 import { Injectable } from "@nestjs/common";
 import { DatabaseService, now } from "../database";
-import { hashSecret } from "../auth";
 
 export type SessionState = "created" | "active" | "closed" | "expired" | "failed";
+/** What closing did: open while it runs, then committed, nothing to commit, kept on a side branch, fixed later, or failed. */
+export type SessionChanges = "open" | "committed" | "none" | "unmerged" | "fixed" | "failed";
 
 export interface SessionRow {
   id: string; state: SessionState; branch: string; container_id: string | null; workspace: string;
   base_commit: string | null; git_token_hash: string; user_id: string; token_id: string; created_ip: string | null;
   purpose: string | null; read_only: number; created_at: string; last_activity_at: string;
   closed_at: string | null; close_reason: string | null;
+  kb_id: string | null; changes: SessionChanges; commit_sha: string | null;
+  unmerged_branch: string | null; source_branch: string | null; main_at_open: string | null;
 }
 
 /** A session row joined with the names a reader wants. */
-export interface SessionRecord extends SessionRow { user_name: string; token_label: string }
+export interface SessionRecord extends SessionRow { user_name: string; token_label: string; kb_slug: string | null; kb_name: string | null }
 
-const SELECT = `SELECT s.*, u.name AS user_name, t.label AS token_label
-  FROM sessions s JOIN users u ON u.id = s.user_id JOIN tokens t ON t.id = s.token_id`;
+const SELECT = `SELECT s.*, u.name AS user_name, t.label AS token_label, k.slug AS kb_slug, k.name AS kb_name
+  FROM sessions s LEFT JOIN knowledge_bases k ON k.id = s.kb_id JOIN users u ON u.id = s.user_id JOIN tokens t ON t.id = s.token_id`;
 
 /** All SQL for the sessions table lives here. */
 @Injectable()
 export class SessionsRepository {
   constructor(private readonly db: DatabaseService) {}
 
-  insert(r: Pick<SessionRow, "id" | "branch" | "workspace" | "git_token_hash" | "user_id" | "token_id" | "created_ip" | "purpose" | "read_only">): void {
+  insert(r: Pick<SessionRow, "id" | "branch" | "workspace" | "user_id" | "token_id" | "created_ip" | "purpose" | "read_only" | "kb_id" | "source_branch">): void {
     const ts = now();
+    // git_token_hash is a v1 column (a sandbox pushed with it) that cannot be dropped from an upgraded
+    // database; it must be unique and not null, so new sessions get a value no token can produce.
     this.db.conn.prepare(`INSERT INTO sessions
-      (id, state, branch, workspace, git_token_hash, user_id, token_id, created_ip, purpose, read_only, created_at, last_activity_at)
-      VALUES (?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(r.id, r.branch, r.workspace, r.git_token_hash, r.user_id, r.token_id, r.created_ip, r.purpose, r.read_only, ts, ts);
+      (id, state, branch, workspace, git_token_hash, user_id, token_id, created_ip, purpose, read_only, kb_id, source_branch, created_at, last_activity_at)
+      VALUES (?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(r.id, r.branch, r.workspace, `retired:${r.id}`, r.user_id, r.token_id, r.created_ip, r.purpose, r.read_only, r.kb_id, r.source_branch, ts, ts);
+  }
+
+  /** The session whose commit sits on this side branch, if it is still flagged. */
+  byUnmergedBranch(branch: string): SessionRecord | undefined {
+    return this.db.conn.prepare(`${SELECT} WHERE s.unmerged_branch = ? AND s.changes = 'unmerged'`).get(branch) as unknown as SessionRecord | undefined;
+  }
+
+  setChanges(id: string, changes: SessionChanges, extra: { commit_sha?: string | null; unmerged_branch?: string | null } = {}): void {
+    this.db.conn.prepare("UPDATE sessions SET changes = ?, commit_sha = COALESCE(?, commit_sha), unmerged_branch = COALESCE(?, unmerged_branch) WHERE id = ?")
+      .run(changes, extra.commit_sha ?? null, extra.unmerged_branch ?? null, id);
   }
 
   get(id: string): SessionRecord | undefined {
     return this.db.conn.prepare(`${SELECT} WHERE s.id = ?`).get(id) as unknown as SessionRecord | undefined;
-  }
-
-  byGitToken(plaintext: string): SessionRecord | undefined {
-    return this.db.conn.prepare(`${SELECT} WHERE s.git_token_hash = ?`).get(hashSecret(plaintext)) as unknown as SessionRecord | undefined;
   }
 
   list(opts: { all?: boolean; userId?: string; limit?: number } = {}): SessionRecord[] {
@@ -64,7 +75,7 @@ export class SessionsRepository {
     return this.db.conn.prepare("SELECT * FROM sessions WHERE state IN ('failed','closed','expired') AND COALESCE(closed_at, last_activity_at) < ?").all(cutoffIso) as unknown as SessionRow[];
   }
 
-  setState(id: string, state: SessionState, extra: Partial<Pick<SessionRow, "container_id" | "base_commit" | "closed_at" | "close_reason">> = {}): void {
+  setState(id: string, state: SessionState, extra: Partial<Pick<SessionRow, "container_id" | "base_commit" | "main_at_open" | "closed_at" | "close_reason">> = {}): void {
     const cols = Object.keys(extra) as (keyof typeof extra)[];
     const sets = ["state = ?", ...cols.map((c) => `${c} = ?`)].join(", ");
     this.db.conn.prepare(`UPDATE sessions SET ${sets} WHERE id = ?`).run(state, ...cols.map((c) => extra[c] ?? null), id);

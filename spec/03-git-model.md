@@ -1,212 +1,143 @@
 # 03 — Git model
 
-## Why git is the interface
+## Why git is still the store
 
-Git is not just storage here. It is deliberately the *interface* an agent uses to land
-changes, because agents are already fluent in it. `! [rejected] main -> main
-(non-fast-forward)` needs no explanation, and the remedy — fetch, merge, resolve conflict
-markers, push again — is something the agent has done thousands of times in training.
+Git holds the knowledge: history, authorship, the ability to see what changed and undo it.
+What changed from the first design is who uses it. The sandbox does not run git against the
+repository, and there is no remote for it to push to. An agent only edits files; **lore
+turns the edits into one commit when the session ends** and lands it on `main`.
 
-The mental model to hold: **the agent is a junior developer on a repository with a
-protected main branch.** It works on its own branch, it cannot rewrite history, it cannot
-push straight to `main`, and it is its own responsibility to arrive at something mergeable.
-Reviewers do not fix your conflicts; you do.
+The mental model to hold: **a session is a scratch copy of a knowledge base, and closing it
+is an automatic commit by the person the agent acts for.** Merging is lore's job, done
+mechanically; when two changes cannot be merged mechanically, nothing is lost and the work
+waits on a side branch for someone to resolve it.
 
-This replaces an earlier idea of having the orchestrator diff raw file trees and hand the
-agent two versions of a file to reconcile. That would work, and it avoids git internals
-entirely, but it invents a bespoke conflict format where a universally understood one
-already exists.
+This replaces an earlier design in which the agent committed and pushed over git smart HTTP
+past a `pre-receive` hook. That put the whole enforcement burden on a hook, needed a
+network path from every sandbox to the orchestrator, a credential per session, and a
+firewall rule so the path did not become a path to the host. Without a push there is nothing
+to enforce at the boundary and nothing to reach: sandboxes run with no network at all
+(`01-architecture.md`).
 
 ## Repository layout
 
-**One bare repository** at `/srv/lore/knowledge.git`. This is the permanent source of truth.
-It is not mounted into any sandbox.
+**One bare repository per knowledge base**, at `<data>/kb/<slug>.git`. These are the permanent
+source of truth. They are never mounted into a sandbox. Next to each, the orchestrator keeps
+a read-only **checkout of `main`** at `<data>/checkouts/<slug>`, refreshed on boot and after
+every landing, so people can read the knowledge as plain files with any tool. It is
+overwritten on the next landing and is not a place to write.
+
+A new knowledge base is created with a bare repository whose `main` holds one commit: the
+seed (`seed/`, an OKF bundle root).
 
 Branches:
 
-- `main` — the knowledge base. Protected.
-- `session/<id>` — one per session. The only branch that session may write.
+- `main` — the knowledge base. Only lore moves it, by landing.
+- `unmerged/<session>` — a commit that could not be merged into `main`, kept until someone
+  fixes it (below). Deleted when the fix lands.
 
-## Git smart HTTP
+There is no `session/<id>` branch in the repository. The name exists only as the local branch
+of a session's workspace, which lore never reads back.
 
-There is no separate git server. The orchestrator serves the bare repo itself over git's
-smart HTTP protocol, by spawning git's built-in `git http-backend` as a CGI process for
-every request under `/git/<git-token>/knowledge.git/`. No extra software, no extra port.
+## The workspace
 
-For each request the orchestrator validates the token, maps it to its session, and runs
-`http-backend` with the standard CGI variables plus:
+At session creation lore clones the knowledge base into `<data>/sessions/<id>/`, which is
+bind-mounted into the sandbox as `/workspace`. The clone is on a local branch `session/<id>`,
+its `origin` points nowhere reachable, and the sandbox has no network anyway. The agent can
+run `git log`, `git diff`, `git blame` to read history. Anything it does to the workspace's
+`.git` has no effect, because **nothing in the workspace's `.git` is ever trusted or used**
+(next section).
 
-```
-GIT_PROJECT_ROOT=/srv/lore
-GIT_HTTP_EXPORT_ALL=1
-PATH_INFO=/knowledge.git/<rest of path>
-REMOTE_USER=<session-id>
-```
+## Closing: building the commit
 
-`http-backend` permits push whenever `REMOTE_USER` is set, so no `http.receivepack`
-configuration is needed, and it passes `REMOTE_USER` through to `receive-pack` and so to
-the hook. Everything that constrains what a push may do lives in the `pre-receive` hook.
+When a session closes (explicit close, or idle after `LORE_IDLE_TIMEOUT_MINUTES`, default 30;
+see `02-session-lifecycle.md`) lore first stops and removes the sandbox, so nothing is writing,
+then builds the commit:
 
-The orchestrator **serializes pushes**: every `git-receive-pack` POST runs under a single
-in-process lock, so only one push is being checked and landed at any time. Fetches are not
-locked. This is what makes landing on `main` race-free (see below), and it is cheap because
-every push passes through this route anyway.
+1. The bare repository is the git directory, the workspace is **only a work tree**, and the
+   index is a private temporary file. No hook, config, attribute or object from the workspace's
+   `.git` is read or executed: the sandbox owns that directory, so it is as untrusted as any
+   other file the agent wrote.
+2. The index is loaded from the session's base commit, then every change in the work tree is
+   staged (additions, edits, deletions, renames), and a tree is written.
+3. If that tree equals the base commit's tree, nothing changed: no commit, and the session's
+   `changes` is `none`.
+4. Otherwise one commit is made on the base commit. Its **author and committer are the
+   person's email address, as both name and email**, and its message is the session's purpose
+   (the first line), or `Session <id>` when there is none. The agent's own commits, if it made
+   any, do not matter: only the files do.
 
-This is the trade against running Gitea or similar. Gitea would provide branch protection,
-pull requests, and a web UI as configuration. The rules we need fit in a short script, so
-the lighter option wins. If the rule set grows complicated, revisit.
+A person without an email address on record gets `<name>@lore.invalid`.
 
-Because every push passes through the orchestrator, it records push events — accepted or
-rejected, with the hook's stderr — in the audit log directly, and writes that row before
-the push response completes, so a `session log` read straight after a push already shows it.
+Content is never validated: no frontmatter checks, no directory rules, no size limit. OKF is
+young, and code that encodes its current shape would be the first thing a revision breaks;
+mistakes are fixed after the fact, and history makes them recoverable.
 
-### Identity
+Read-only sessions (a Read grant, or `read_only` requested) never reach this step. If the
+person has lost write access, or been disabled, by the time the session closes, the work is
+discarded and the audit log records that.
 
-Each session gets a random git token at creation; the sandbox's `origin` remote is
-`http://lore-server:8080/git/<git-token>/knowledge.git`. The orchestrator stores only a
-hash of the token, maps it to the session ID, and sets that ID as `REMOTE_USER`. The hook
-reads `$REMOTE_USER`. A token is dead once its session closes.
+## Landing
 
-Token-in-URL is weaker than SSH with one key per session, and adequate: all sessions are
-our own agents, the token is unguessable, and it is reachable only on the internal network.
+Landings run **one at a time per server**, under a lock inside the orchestrator
+(`PushLockService`), so `main` cannot move between the decision and the update. The commit is
+landed like this:
 
-## The pre-receive hook
+- **`main` has not moved** since the session opened: `main` is fast-forwarded to the commit.
+  `changes` becomes `committed`.
+- **`main` has moved**: lore merges the commit with the current `main` in memory
+  (`git merge-tree --write-tree`), without touching any working tree. If it merges cleanly, a
+  merge commit with both as parents is created and `main` moves to it. Its message is the
+  session's, with a note that it was merged. `changes` becomes `committed`.
+- **The merge conflicts**: `main` is untouched. The commit is kept on the branch
+  `unmerged/<session>`, and the session's `changes` becomes `unmerged` with `unmerged_branch`
+  set. The audit log records an `unmerged` event.
 
-Lives at `/srv/lore/knowledge.git/hooks/pre-receive`. Runs on the receiving side. **The agent
-cannot read, edit, or disable it** — it is not in the workspace and not reachable from the
-sandbox. This is the entire enforcement layer.
+After a landing the browsable checkout is refreshed. Integration is merge-only: history is
+never rewritten.
 
-The shipped hook is `packages/server/src/modules/git/hook.ts` (rules in `hook-rules.ts`,
-unit-tested), installed by the orchestrator on every boot as a shell shim under `hooks/`
-(it runs inside the orchestrator container, where Node exists). The bash listing below is
-the reference for what it enforces.
+Do not move `main` from anywhere but this landing step. It is the one place that knows the
+lock is held.
 
-It receives, on stdin, one line per ref being updated: `<old-sha> <new-sha> <ref-name>`.
-Exit non-zero and the whole push is rejected; anything written to stderr is shown to the
-pusher, so error messages should be written for an agent to act on.
+## Fixing an unmerged commit
 
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
+An unmerged commit is not lost, and it is not a dead end: it is a conflict waiting for
+someone to read both sides, which is something a person or an agent does well for prose.
 
-SESSION="${REMOTE_USER:-}"
-ZERO="0000000000000000000000000000000000000000"
+1. Create a session with `branch: unmerged/<session>`. Only the owner of the original session
+   or an administrator may, and it needs write access to the knowledge base.
+2. The workspace starts from that branch, so it holds the original change. The current `main`
+   is available as `origin/main`; the agent runs `git merge origin/main`, resolves the
+   conflict markers in the files, and leaves the files as they should be. It does not need
+   to commit; lore does.
+3. On close, lore builds the fix commit as before. Because the agent merged `main` as it
+   was when the fix session opened, the fix commit gets that `main` as its **second parent**,
+   so the landing knows the fix already includes everything up to there. If `main` moved
+   again since, the landing merges again and may conflict again; the new commit then waits on
+   `unmerged/<fix session>`.
+4. When the fix lands on `main`, lore **deletes the side branch** and sets the original
+   session's `changes` to `fixed`.
 
-if [[ -z "$SESSION" ]]; then
-  echo "lore: no session identity on this push; refusing." >&2
-  exit 1
-fi
+## Session `changes`
 
-while read -r oldsha newsha ref; do
+| Value | Meaning |
+|---|---|
+| `open` | The session is still running. |
+| `committed` | Its changes were committed and landed on `main` (`commit` is the sha). |
+| `none` | Nothing to land: no change, a read-only session, or the person lost write access. |
+| `unmerged` | The commit conflicts with `main`; it is on `unmerged_branch`. |
+| `fixed` | Was `unmerged`; a fix session has landed it. |
+| `failed` | Building or landing the commit threw. The session is marked failed and its workspace is kept for 24 hours for an operator to inspect. |
 
-  # 1. Only session branches may be pushed. No direct writes to main.
-  if [[ "$ref" != "refs/heads/session/"* ]]; then
-    echo "lore: '$ref' is not writable. Push to refs/heads/session/$SESSION instead." >&2
-    exit 1
-  fi
+## Who may read what
 
-  # 2. A session may only push its own branch, and may not delete it.
-  if [[ "$ref" != "refs/heads/session/$SESSION" ]]; then
-    echo "lore: session '$SESSION' may not push to '$ref'." >&2
-    exit 1
-  fi
-  if [[ "$newsha" == "$ZERO" ]]; then
-    echo "lore: branch deletion is not permitted." >&2
-    exit 1
-  fi
+A sandbox holds a copy of one knowledge base's `main` (or the side branch it was asked to
+fix) and nothing else: no other branch, no other session's work, no other knowledge base.
+Access is decided before the clone, by the knowledge base's grants (`04-interfaces.md`).
+There is no general git remote to restrict, because there is none.
 
-  # 3. No history rewriting: new commit must descend from old.
-  if [[ "$oldsha" != "$ZERO" ]]; then
-    if ! git merge-base --is-ancestor "$oldsha" "$newsha"; then
-      echo "lore: non-fast-forward push rejected; do not rewrite history." >&2
-      echo "lore: run: git fetch origin && git merge origin/session/$SESSION, then push again." >&2
-      exit 1
-    fi
-  fi
+## Backups and the bare repositories
 
-  # 4. Must contain current main.
-  MAIN=$(git rev-parse refs/heads/main)
-  if ! git merge-base --is-ancestor "$MAIN" "$newsha"; then
-    echo "lore: your branch is behind main and would not fast-forward." >&2
-    echo "lore: run: git fetch origin && git merge origin/main" >&2
-    echo "lore: resolve any conflicts, commit, and push again." >&2
-    exit 1
-  fi
-
-  echo "lore: accepted $ref." >&2
-
-done
-
-exit 0
-```
-
-Rule 4 is the important one. Requiring the session branch to contain current `main` as an
-ancestor means the agent must integrate other people's changes before landing, which is
-precisely where conflicts surface, in the agent's own workspace, with normal conflict
-markers.
-
-### Landing on main
-
-Once `pre-receive` has accepted the push, a `post-receive` hook fast-forwards `main` to the
-pushed commit:
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-while read -r oldsha newsha ref; do
-  git update-ref refs/heads/main "$newsha" "$(git rev-parse refs/heads/main)"
-  echo "lore: landed; main is now $newsha." >&2
-done
-```
-
-The race this design has to close is `main` moving between rule 4's check and the
-fast-forward — two sessions pushing at once, each containing the `main` it saw. It is
-closed by the push lock in the orchestrator, not by the hook: pushes are checked and landed
-one at a time, so the `main` rule 4 checked against is still `main` when `post-receive`
-runs, and the fast-forward cannot fail. If it ever does, the orchestrator logs an error and
-retries the fast-forward itself after `http-backend` exits, as a backstop.
-
-Landing cannot be done inside `pre-receive` itself: git quarantines the pushed objects
-until `pre-receive` has passed, so an `update-ref` to `main` from there fails every time.
-Do not reintroduce a compare-and-swap in `pre-receive`.
-
-Integration is merge-only. Rule 3 forbids rewriting a pushed session branch, so every
-rejection message says "fetch and merge", never "rebase".
-
-### No content validation
-
-The hook deliberately validates nothing about content: no frontmatter checks, no directory
-allowlist, no size limit. OKF is young, and a hook that encodes its current shape would be
-the first thing a revision breaks; humans and agents may write anything a text editor can
-produce; and, per the non-goal on review gates, mistakes are fixed after the fact, with git
-history making them recoverable. Enforcement is about branches, not documents.
-
-## Conflicts
-
-Entirely the agent's problem, which is the point.
-
-1. Agent pushes. Hook rejects with the message from rule 4.
-2. Agent runs `git fetch origin && git merge origin/main`.
-3. Git writes conflict markers into the affected files.
-4. Agent reads both sides and decides what the merged document should say. For markdown
-   prose, this is a task an LLM is genuinely well suited to — better than for code.
-5. Agent commits the resolution and pushes again.
-
-The orchestrator is not involved at any point.
-
-## Read access to other branches
-
-A sandbox with a valid git token can fetch all branches, including other sessions'.
-`http-backend` has no per-branch read permission, and none is added.
-
-This is acceptable. Every session is our own agent working on our own knowledge; there is no
-confidentiality boundary between them, and seeing what a concurrent session is doing is
-occasionally useful.
-
-Write access is strictly one session, one branch, enforced by rules 1 and 2 above. That
-restriction exists to prevent accidents — an agent stomping on a concurrent session's
-in-progress work is a subtle and annoying failure — not to prevent malice.
-
-If read isolation is ever wanted, the mechanism is not hooks. It is to stop giving sandboxes
-a general git remote and have the orchestrator seed each workspace with only the current
-state of `main`.
+The bare repositories are ordinary git repositories and can be cloned, mirrored or copied
+while the server runs. Landing is an atomic ref update, so a copy taken at any moment holds a
+consistent `main`.

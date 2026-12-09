@@ -1,0 +1,91 @@
+/**
+ * Subject: commitAndLand, the promise in git/README.md: a session's files become one commit by the
+ * person, main only moves by fast-forward or a clean merge, and nothing in a workspace's .git is
+ * trusted. Tier: isolated (real git in a temp directory, no Docker).
+ */
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const data = fs.mkdtempSync(path.join(os.tmpdir(), "lore-landing-"));
+process.env.LORE_DATA_DIR = data;
+process.env.LORE_SEED_DIR = path.join(data, "no-seed");
+
+const run = (args: string[], cwd?: string) => execFileSync("git", ["-c", "safe.directory=*", ...args], { cwd, encoding: "utf8" }).trim();
+
+describe("commitAndLand", async () => {
+  const { ConfigService } = await import("../config/config.service");
+  const { GitRepoService } = await import("./git-repo.service");
+  const { PushLockService } = await import("./push-lock.service");
+  const config = new ConfigService();
+  const repos = new GitRepoService(config, new PushLockService());
+  const bare = config.repoPath("kb");
+  const main = () => run(["--git-dir", bare, "rev-parse", "main"]);
+  const show = (rev: string, file: string) => run(["--git-dir", bare, "show", `${rev}:${file}`]);
+
+  before(async () => { await repos.ensureRepo("kb"); });
+  after(() => fs.rmSync(data, { recursive: true, force: true }));
+
+  const open = async (id: string) => { const { baseCommit } = await repos.prepareWorkspace("kb", id); return { id, baseCommit, workspace: config.workspacePath(id) }; };
+  const land = (s: { id: string; baseCommit: string; workspace: string }, email = "ana@example.com") =>
+    repos.commitAndLand({ slug: "kb", sessionId: s.id, workspace: s.workspace, baseCommit: s.baseCommit, email, message: `purpose ${s.id}` });
+
+  it("commits nothing when nothing changed", async () => {
+    const s = await open("s1");
+    assert.deepEqual(await land(s), { kind: "none" });
+  });
+
+  it("fast-forwards main with one commit authored and committed by the person's email", async () => {
+    const s = await open("s2");
+    fs.writeFileSync(path.join(s.workspace, "a.md"), "A\n");
+    const r = await land(s);
+    assert.equal(r.kind, "landed");
+    assert.equal(main(), (r as { sha: string }).sha);
+    assert.equal(run(["--git-dir", bare, "log", "-1", "--format=%an|%ae|%cn|%ce|%s", "main"]), "ana@example.com|ana@example.com|ana@example.com|ana@example.com|purpose s2");
+    assert.equal(fs.readFileSync(path.join(config.mainCheckoutPath("kb"), "a.md"), "utf8"), "A\n");
+  });
+
+  it("merges non-overlapping work with the main that moved on", async () => {
+    const a = await open("s3"); const b = await open("s4");
+    fs.writeFileSync(path.join(a.workspace, "b.md"), "B\n");
+    fs.writeFileSync(path.join(b.workspace, "c.md"), "C\n");
+    assert.equal((await land(a)).kind, "landed");
+    assert.equal((await land(b, "ben@example.com")).kind, "landed");
+    assert.equal(show("main", "b.md"), "B");
+    assert.equal(show("main", "c.md"), "C");
+  });
+
+  it("keeps an overlapping commit on unmerged/<session> and leaves main alone", async () => {
+    const a = await open("s5"); const b = await open("s6");
+    fs.writeFileSync(path.join(a.workspace, "same.md"), "one\n");
+    fs.writeFileSync(path.join(b.workspace, "same.md"), "two\n");
+    assert.equal((await land(a)).kind, "landed");
+    const before = main();
+    const r = await land(b);
+    assert.equal(r.kind, "unmerged");
+    assert.equal(main(), before);
+    assert.equal(show("unmerged/s6", "same.md"), "two");
+  });
+
+  it("ignores hooks, config and a replaced .git in the workspace", async () => {
+    const s = await open("s7");
+    const marker = path.join(data, "pwned");
+    fs.writeFileSync(path.join(s.workspace, ".git", "hooks", "pre-commit"), `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
+    fs.appendFileSync(path.join(s.workspace, ".git", "config"), `[core]\n\tfsmonitor = touch ${marker}\n`);
+    fs.writeFileSync(path.join(s.workspace, "hostile.md"), "x\n");
+    assert.equal((await land(s)).kind, "landed");
+    assert.equal(fs.existsSync(marker), false);
+    assert.equal(show("main", "hostile.md"), "x");
+    assert.throws(() => show("main", ".git/config"));
+  });
+
+  it("records a deletion", async () => {
+    const s = await open("s8");
+    fs.rmSync(path.join(s.workspace, "a.md"));
+    assert.equal((await land(s)).kind, "landed");
+    assert.throws(() => show("main", "a.md"));
+  });
+});

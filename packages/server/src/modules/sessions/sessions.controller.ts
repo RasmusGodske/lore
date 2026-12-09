@@ -17,27 +17,27 @@ export class SessionsController {
   constructor(private readonly sessions: SessionsService, private readonly audit: AuditService) {}
 
   @Post()
-  @ApiOperation({ summary: "Create a session: a fresh sandbox with its own checkout and branch" })
+  @ApiOperation({ summary: "Create a session in a knowledge base: a fresh sandbox with its own checkout. Needs at least Read access" })
   @ZodResponse({ status: 201, type: SessionDto })
   create(@CurrentPrincipal() p: Principal, @Body() body: CreateSessionDto) {
     return this.sessions.create(p, body);
   }
 
   @Get()
-  @ApiOperation({ summary: "List sessions. Active ones by default; every user's sessions are visible" })
+  @ApiOperation({ summary: "List your sessions, active ones by default. An administrator sees everyone's" })
   @ZodResponse({ status: 200, type: [SessionDto] })
-  list(@Query() q: ListSessionsQueryDto) {
-    return this.sessions.list({ all: q.all, userId: q.user });
+  list(@CurrentPrincipal() p: Principal, @Query() q: ListSessionsQueryDto) {
+    return this.sessions.list({ all: q.all, userId: p.user.is_admin ? q.user : p.user.id });
   }
 
   @Get(":id")
   @ApiOperation({ summary: "Show one session" })
   @ZodResponse({ status: 200, type: SessionDto })
-  show(@Param("id") id: string) { return this.sessions.get(id); }
+  show(@CurrentPrincipal() p: Principal, @Param("id") id: string) { return this.sessions.getFor(p, id); }
 
   @Delete(":id")
   @UseGuards(SessionAccessGuard)
-  @ApiOperation({ summary: "Close a session: remove its sandbox and workspace. Unpushed work is discarded" })
+  @ApiOperation({ summary: "Close a session: remove its sandbox, commit what it changed as its person and land it on main (or keep it on a side branch if it conflicts)" })
   @ZodResponse({ status: 200, type: SessionDto })
   close(@CurrentPrincipal() p: Principal, @Param("id") id: string) { return this.sessions.close(p, id); }
 
@@ -73,8 +73,8 @@ export class SessionsController {
   @ApiOperation({ summary: "The session's audit log, one JSON object per line (application/x-ndjson). Add ?format=json for an array" })
   @ApiProduces("application/x-ndjson", "application/json")
   @ApiOkResponse({ type: [AuditEventDto], description: "Audit events in order" })
-  log(@Param("id") id: string, @Query("format") format: string | undefined, @Res({ passthrough: true }) res: Response) {
-    this.sessions.get(id);
+  log(@CurrentPrincipal() p: Principal, @Param("id") id: string, @Query("format") format: string | undefined, @Res({ passthrough: true }) res: Response) {
+    this.sessions.getFor(p, id);
     const rows = this.audit.forSession(id);
     if (format === "json") return rows.map(AuditService.toEvent);
     res.type("application/x-ndjson");

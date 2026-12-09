@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { DatabaseService, now } from "../database";
 import { ConfigService } from "../config";
 
-export type AuditOp = "create" | "exec" | "push" | "close" | "reap" | "fail";
+export type AuditOp = "create" | "exec" | "push" | "commit" | "unmerged" | "close" | "reap" | "fail";
 
 export interface AuditInput {
   session_id: string;

@@ -1,4 +1,5 @@
 # Local development. On the VM the same shape applies with LORE_SANDBOX_RUNTIME=runsc.
+# Sandboxes run with no network at all, so the stack needs no network for them.
 services:
   orchestrator:
     # Local development builds from source (`docker compose up --build`); a deployment pulls the
@@ -16,17 +17,12 @@ services:
       LORE_HOST_DATA_DIR: ${LORE_HOST_DATA_DIR:-${PWD}/data}
       LORE_SANDBOX_RUNTIME: ${LORE_SANDBOX_RUNTIME:-runc}
       LORE_SANDBOX_IMAGE: ghcr.io/rasmusgodske/lore-sandbox:${LORE_VERSION:-latest}
-      LORE_SANDBOX_NETWORK: lore-net
-      LORE_SERVER_HOST: lore-server
       LORE_LOG_LEVEL: ${LORE_LOG_LEVEL:-info}
       LORE_AUTH_TRUSTED_HEADER: ${LORE_AUTH_TRUSTED_HEADER:-}
       LORE_AUTH_TRUSTED_PROXIES: ${LORE_AUTH_TRUSTED_PROXIES:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${LORE_HOST_DATA_DIR:-${PWD}/data}:/srv/lore
-    networks:
-      - default
-      - lore-net
     depends_on:
       sandbox-image:
         condition: service_completed_successfully
@@ -39,13 +35,3 @@ services:
     image: ghcr.io/rasmusgodske/lore-sandbox:${LORE_VERSION:-latest}
     command: ["true"]
     restart: "no"
-
-networks:
-  default: {}
-  lore-net:
-    name: lore-net
-    internal: true
-    driver_opts:
-      # Fixed bridge name so the host firewall can refuse traffic from sandboxes to the host
-      # itself (an internal network stops routing out, not reaching the host's own services).
-      com.docker.network.bridge.name: lore-net

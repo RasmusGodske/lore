@@ -13,8 +13,10 @@ server:
 claude mcp add --transport http lore https://lore.example.com/mcp --header "Authorization: Bearer <token>"
 ```
 
-Tools it gets: `lore_session_create`, `lore_shell` (session_id, command), `lore_session_list`,
-`lore_session_close`, and `lore_guide`. The guide to how lore works arrives as the server's
+Tools it gets: `lore_knowledge_bases` (the ones you may use, with your grant), `lore_session_create`
+(always names a knowledge base), `lore_shell` (session_id, command), `lore_session_list`,
+`lore_session_close`, and `lore_guide`. The agent only edits files; closing the session (or 30 idle
+minutes) commits them under your name and lands them. The guide to how lore works arrives as the server's
 instructions on connect; the same text is `GET /guide` on the API. The Open Knowledge Format
 specification that documents follow is one step away from everywhere: `lore_guide` with topic
 `okf`, `/usr/share/lore/OKF-SPEC.md` inside any session, or `GET /guide/okf`. Nothing forces an agent to read it, and nothing is
@@ -50,14 +52,14 @@ only route to the server; see [`deploy/README.md`](deploy/README.md), section 4.
 Everything below is for running or developing the server.
 
 ```
-packages/server/     NestJS orchestrator: sessions, exec, git smart HTTP + hook, HTTP API, MCP, lore-admin
+packages/server/     NestJS orchestrator: knowledge bases and grants, sessions, exec, commit on close, HTTP API, MCP, lore-admin
 sandbox/Dockerfile   the agent's environment (git, ripgrep, jq, python3, coreutils)
-seed/                initial contents of the knowledge repo (an OKF bundle root)
+seed/                initial contents of a new knowledge base (an OKF bundle root)
 openapi.json         the HTTP contract, generated from the server
 docker-compose.yml   local run; the same shape deploys to the VM with LORE_SANDBOX_RUNTIME=runsc
 deploy/              VM deployment: cloud-init, server creation, Caddy, backups, the guide
 .devcontainer/       everything a contributor needs; docker-in-docker, stack started on create
-data/                created on first run: knowledge.git (bare), main/ (read-only checkout of main), lore.db, sessions/
+data/                created on first run: kb/<slug>.git (bare, one per knowledge base), checkouts/<slug> (read-only checkout of main), lore.db, sessions/
 ```
 
 ## Develop in the devcontainer
@@ -75,6 +77,9 @@ docker compose up -d --build
 docker compose exec orchestrator lore-admin user create <you> --admin
 docker compose exec orchestrator lore-admin token create <you> laptop     # prints the token once
 ```
+
+An administrator then creates a knowledge base and grants people access to it
+(`POST /knowledge-bases`, `PUT /knowledge-bases/<slug>/grants/<user-id>`; see `/docs`).
 
 The orchestrator listens on `localhost:8480` (`LORE_PUBLIC_PORT` changes it) and serves its API
 documentation at `/docs`. Sandboxes run under `runc` locally; set `LORE_SANDBOX_RUNTIME=runsc`
@@ -104,13 +109,15 @@ holds rules about the codebase itself, such as module boundaries.
 
 ## How it holds together
 
-- Each session is a `git clone` of `main` on its own `session/<id>` branch, bind-mounted into a
-  fresh container. Commands run there with `docker exec`, stdin streamed in when provided.
-- The sandbox's `origin` is the orchestrator's own git-over-HTTP endpoint with a per-session
-  token in the URL. The orchestrator maps the token to a session and sets `REMOTE_USER` for the
-  hook, which allows only `session/<own-id>`, fast-forward only, and only commits that already
-  contain `main`. Pushes are serialized, and `post-receive` fast-forwards `main`.
-- Users, tokens, sessions and audit events are rows in `data/lore.db` (SQLite). Every audit row
+- One server holds several knowledge bases; a grant (Read, or Read & write) per person per
+  knowledge base is checked on every call, so removing it stops their agents at once.
+- Each session is a `git clone` of a knowledge base's `main`, bind-mounted into a fresh container
+  with no network at all. Commands run there with `docker exec`, stdin streamed in when provided.
+- Nothing is pushed. When a session closes or has been idle for 30 minutes, lore builds one
+  commit from the workspace files, authored by the person, and lands it under a lock: a
+  fast-forward, or an in-memory merge with `main`. A conflict leaves `main` alone and keeps the
+  commit on `unmerged/<session>`, to be fixed in a session opened on that branch.
+- Users, tokens, knowledge bases, grants, sessions and audit events are rows in `data/lore.db` (SQLite). Every audit row
   records who acted, from which IP, and up to 64 KB of each stream.
 - The server is organised as NestJS modules under `packages/server/src/modules/`, each with a
   README saying what it hides and an `index.ts` that is its only importable surface.
@@ -128,13 +135,13 @@ and pushes both images to the GitHub Container Registry. See `.github/workflows/
 
 ## Browse the knowledge directly
 
-`data/main/` is a checkout of `main` that the orchestrator refreshes on boot and after every
-landed push. Open it in an editor or Obsidian, grep it, but do not edit it: it is overwritten
+`data/checkouts/<slug>/` is a checkout of a knowledge base's `main` that the orchestrator refreshes
+on boot and after every landing. Open it in an editor or Obsidian, grep it, but do not edit it: it is overwritten
 on the next landing. Writes go through a session.
 
 ```bash
-ls data/main
-git clone data/knowledge.git /tmp/lore && ls /tmp/lore
-git --git-dir=data/knowledge.git log --oneline main
+ls data/checkouts/<slug>
+git clone data/kb/<slug>.git /tmp/lore && ls /tmp/lore
+git --git-dir=data/kb/<slug>.git log --oneline main
 sqlite3 data/lore.db 'select ts, session_id, op, cmd, exit_code from audit_events order by id desc limit 20'
 ```

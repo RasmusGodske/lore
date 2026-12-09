@@ -2,20 +2,20 @@ import { Injectable } from "@nestjs/common";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { SessionsService } from "../sessions";
+import { AccessService } from "../knowledge";
 import { TransportError } from "../api";
 import type { Principal } from "../auth";
 import { GUIDE, OKF_SPEC } from "../guide";
 
-const SHELL_DESCRIPTION = `Run a shell command inside a sandboxed checkout of the knowledge base.
+const SHELL_DESCRIPTION = `Run a shell command inside a sandboxed copy of a knowledge base.
 
-/workspace is a git clone on your own branch (session/<id>); nothing is visible to anyone until you push. Normal Unix tools are available (rg, cat, ls, sed, awk, jq, python3, git); there is no network. Start by reading /workspace/index.md, and any conventions file the repository keeps (for example AGENTS.md) before writing.
+/workspace holds the knowledge base's files as they were when the session opened. Edit them with ordinary Unix tools (rg, cat, ls, sed, awk, jq, python3, git for reading history); there is no network. Start by reading /workspace/index.md, and any conventions file the knowledge base keeps (for example AGENTS.md) before writing.
 
-Land changes with: git add -A && git commit -m "..." && git push origin HEAD
-An accepted push lands on main immediately. If it is rejected because main moved: git fetch origin && git merge origin/main, resolve conflict markers, commit, push again. Never rebase or force-push.
+You never commit or push. When you close the session (lore_session_close), or after 30 idle minutes, lore commits whatever changed under the person's name and lands it. Do not run git add, commit or push: it has no effect. If the knowledge base changed in the meantime and the changes cannot be merged, your commit is kept on a side branch (unmerged/<session>) and the session says so; open a session with that branch to fix it.
 
 Returns stdout, stderr and the exit code as the command produced them; a non-zero exit code means the command failed, not the tool. Output is capped at 1 MB. Tool calls carry no stdin; write files with heredocs or tee. The server's instructions (or GET /guide) explain the whole mechanism.`;
 
-const CREATE_DESCRIPTION = `Create a knowledge-base session: a fresh sandbox with its own checkout and branch. Call this once per task, then pass the returned session_id to lore_shell. Close it with lore_session_close when the task is done. Idle sessions are reaped after 24 hours and their unpushed work is discarded.`;
+const CREATE_DESCRIPTION = `Create a session in one knowledge base: a fresh sandbox with a copy of its files. Name the knowledge base by slug (lore_knowledge_bases lists them). Call this once per task, then pass the returned session_id to lore_shell, and close it with lore_session_close when the task is done: that is when your changes are committed and become visible to others. A session idle for 30 minutes is closed for you, with the same result. A read-only grant gives a session that reads but never commits.`;
 
 const text = (s: string) => ({ content: [{ type: "text" as const, text: s }] });
 const errorResult = (e: unknown) => ({
@@ -26,7 +26,7 @@ const errorResult = (e: unknown) => ({
 /** Builds an MCP server bound to one principal. The tools mirror the HTTP API exactly. */
 @Injectable()
 export class McpServerFactory {
-  constructor(private readonly sessions: SessionsService) {}
+  constructor(private readonly sessions: SessionsService, private readonly access: AccessService) {}
 
   build(p: Principal): McpServer {
     const server = new McpServer({ name: "lore", version: "0.1.0" }, { instructions: GUIDE });
@@ -38,35 +38,52 @@ export class McpServerFactory {
       inputSchema: { topic: z.enum(["lore", "okf"]).optional().describe("\"lore\" (default) or \"okf\"") },
     }, async ({ topic }) => text(topic === "okf" ? OKF_SPEC : GUIDE));
 
+    server.registerTool("lore_knowledge_bases", {
+      title: "List the knowledge bases you can reach",
+      description: "The knowledge bases this person can use: name, slug, a markdown description of what each holds, and the grant (read, or write for Read & write). Call this first, then name one by slug in lore_session_create.",
+      inputSchema: {},
+    }, async () => {
+      const list = this.access.reachable(p.user).filter((kb) => kb.grant && !kb.archived_at)
+        .map((kb) => ({ name: kb.name, slug: kb.slug, description: kb.description, grant: kb.grant! }));
+      const body = list.length ? list.map((kb) => `## ${kb.name}\nslug: ${kb.slug}\ngrant: ${kb.grant}\n\n${kb.description}`).join("\n\n") : "You have no access to any knowledge base yet; ask an administrator.";
+      return { ...text(body), structuredContent: { knowledge_bases: list } };
+    });
+
     server.registerTool("lore_session_create", {
       title: "Create knowledge-base session",
       description: CREATE_DESCRIPTION,
       inputSchema: {
-        purpose: z.string().max(500).optional().describe("What this session is for, in one line."),
-        read_only: z.boolean().optional().describe("Refuse every push from this session; it may read the knowledge base but not write to it."),
+        knowledge_base: z.string().describe("Slug of the knowledge base, from lore_knowledge_bases."),
+        purpose: z.string().max(500).optional().describe("What this session is for, in one line. It becomes the commit message."),
+        read_only: z.boolean().optional().describe("Never commit, even if the grant allows writing."),
+        branch: z.string().optional().describe("A side branch (unmerged/<session>) to fix; the workspace starts from it instead of main."),
       },
-    }, async ({ purpose, read_only }) => {
+    }, async ({ knowledge_base, purpose, read_only, branch }) => {
       try {
-        const s = await sessions.create(p, { purpose, read_only });
-        return { ...text(`session_id: ${s.id}\nbranch: ${s.branch}\nbase_commit: ${s.base_commit}\nworkspace: /workspace`), structuredContent: { session_id: s.id, branch: s.branch, base_commit: s.base_commit } };
+        const s = await sessions.create(p, { knowledge_base, purpose, read_only, branch });
+        return { ...text(`session_id: ${s.id}\nknowledge_base: ${s.knowledge_base}\ngrant: ${s.grant}\nbase_commit: ${s.base_commit}\nworkspace: /workspace`), structuredContent: { session_id: s.id, knowledge_base: s.knowledge_base, grant: s.grant, base_commit: s.base_commit } };
       } catch (e) { return errorResult(e); }
     });
 
     server.registerTool("lore_session_list", {
       title: "List knowledge-base sessions",
-      description: "List sessions. By default only active ones, for every user.",
+      description: "Your sessions (an administrator sees everyone's). By default only active ones. A closed session shows what became of its changes: committed, none, or unmerged with the side branch to fix.",
       inputSchema: { all: z.boolean().optional().describe("Include closed, expired and failed sessions.") },
     }, async ({ all }) => {
-      const list = sessions.list({ all });
-      return { ...text(list.length ? list.map((s) => `${s.id}  ${s.state.padEnd(8)} ${s.user}/${s.token_label}  ${s.purpose ?? ""}`).join("\n") : "no sessions"), structuredContent: { sessions: list } };
+      const list = sessions.list({ all, userId: p.user.is_admin ? undefined : p.user.id });
+      return { ...text(list.length ? list.map((s) => `${s.id}  ${s.state.padEnd(8)} ${s.knowledge_base ?? "-"}  ${s.user}/${s.token_label}  changes: ${s.changes}${s.unmerged_branch ? ` (${s.unmerged_branch})` : ""}  ${s.purpose ?? ""}`).join("\n") : "no sessions"), structuredContent: { sessions: list } };
     });
 
     server.registerTool("lore_session_close", {
       title: "Close knowledge-base session",
-      description: "Tear down a session's sandbox and workspace. Push first: anything not pushed is discarded.",
+      description: "End a session: lore commits what you changed under the person's name and lands it on the knowledge base. The reply says what happened: committed, nothing to commit, or kept on a side branch because it conflicts.",
       inputSchema: { session_id: z.string().describe("The session to close.") },
     }, async ({ session_id }) => {
-      try { const s = await sessions.close(p, session_id); return text(`session ${s.id} closed`); }
+      try {
+        const s = await sessions.close(p, session_id);
+        const what = s.changes === "unmerged" ? `kept on the side branch ${s.unmerged_branch} because it conflicts with changes made since; open a session with branch "${s.unmerged_branch}", merge, and close it` : s.changes === "committed" ? `committed (${s.commit?.slice(0, 7)}) and landed` : s.changes === "none" ? "nothing changed, nothing committed" : s.changes;
+        return text(`session ${s.id} closed: ${what}`);
+      }
       catch (e) { return errorResult(e); }
     });
 

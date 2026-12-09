@@ -10,21 +10,19 @@ export const EnvSchema = z.object({
   LORE_DATA_DIR: z.string().default("/srv/lore"),
   LORE_HOST_DATA_DIR: z.string().optional(),
   LORE_PORT: num(8080),
-  LORE_SERVER_HOST: z.string().default("lore-server"),
   LORE_SANDBOX_IMAGE: z.string().default("ghcr.io/rasmusgodske/lore-sandbox:latest"),
   LORE_SANDBOX_RUNTIME: z.enum(["runc", "runsc"]).default("runc"),
-  LORE_SANDBOX_NETWORK: z.string().default("lore-net"),
   LORE_SANDBOX_MEMORY_BYTES: num(1024 ** 3),
   LORE_SANDBOX_CPUS: num(1),
   LORE_SANDBOX_PIDS_LIMIT: num(256),
-  LORE_IDLE_TIMEOUT_HOURS: num(24),
-  LORE_REAPER_INTERVAL_MINUTES: num(60),
+  /** A session idle this long is closed, and its changes committed. */
+  LORE_IDLE_TIMEOUT_MINUTES: num(30),
+  LORE_REAPER_INTERVAL_MINUTES: num(1),
   LORE_EXEC_DEFAULT_TIMEOUT_MS: num(60_000),
   LORE_EXEC_MAX_TIMEOUT_MS: num(600_000),
   LORE_EXEC_OUTPUT_CAP_BYTES: num(1024 * 1024),
   LORE_AUDIT_HEAD_BYTES: num(64 * 1024),
   LORE_SEED_DIR: z.string().default("/app/seed"),
-  LORE_HOOK_SCRIPT: z.string().default("/app/dist/modules/git/hook.js"),
   LORE_DOCKER_SOCKET: z.string().default("/var/run/docker.sock"),
   /** Baked into the image at build time by the release workflow; "dev" for local builds. */
   LORE_VERSION: z.string().default("dev"),
@@ -50,13 +48,13 @@ export class ConfigService {
   /** The data directory as the host Docker daemon sees it, for bind mounts. */
   get hostDataDir() { return this.env.LORE_HOST_DATA_DIR ?? this.env.LORE_DATA_DIR; }
   get dbPath() { return path.join(this.dataDir, "lore.db"); }
-  get repoPath() { return path.join(this.dataDir, "knowledge.git"); }
+  /** The bare repository of one knowledge base. */
+  repoPath(slug: string) { return path.join(this.dataDir, "kb", `${slug}.git`); }
   get sessionsDir() { return path.join(this.dataDir, "sessions"); }
-  /** A read-only checkout of main, kept current so people can browse the knowledge as files. */
-  get mainCheckoutPath() { return path.join(this.dataDir, "main"); }
+  /** A read-only checkout of a knowledge base's main, kept current so people can browse it as files. */
+  mainCheckoutPath(slug: string) { return path.join(this.dataDir, "checkouts", slug); }
   workspacePath(id: string) { return path.join(this.sessionsDir, id); }
   hostWorkspacePath(id: string) { return path.join(this.hostDataDir, "sessions", id); }
-  get idleTimeoutMs() { return this.env.LORE_IDLE_TIMEOUT_HOURS * 3_600_000; }
+  get idleTimeoutMs() { return this.env.LORE_IDLE_TIMEOUT_MINUTES * 60_000; }
   get reaperIntervalMs() { return this.env.LORE_REAPER_INTERVAL_MINUTES * 60_000; }
-  gitRemoteUrl(gitToken: string) { return `http://${this.env.LORE_SERVER_HOST}:${this.env.LORE_PORT}/git/${gitToken}/knowledge.git`; }
 }
