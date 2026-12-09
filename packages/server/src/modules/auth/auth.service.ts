@@ -4,6 +4,7 @@ import { UsersService, UserRow } from "./users.service";
 import { parseTrustedProxies } from "./trusted-proxies";
 import { authError } from "../api";
 import { ConfigService } from "../config";
+import { WebSessionsService } from "./web-sessions.service";
 
 export interface Principal { user: UserRow; token: TokenRow; ip: string }
 
@@ -16,6 +17,8 @@ export interface Credentials {
   peer: string;
   /** The client address recorded in the audit log. */
   ip: string;
+  /** The browser session cookie, if the request carries one. */
+  cookie?: string;
 }
 
 @Injectable()
@@ -24,7 +27,7 @@ export class AuthService {
   readonly trustedHeader: string | null;
   private readonly isTrustedProxy: (addr: string) => boolean;
 
-  constructor(private readonly tokens: TokensService, private readonly users: UsersService, config: ConfigService) {
+  constructor(private readonly tokens: TokensService, private readonly users: UsersService, private readonly web: WebSessionsService, config: ConfigService) {
     const { LORE_AUTH_TRUSTED_HEADER: header, LORE_AUTH_TRUSTED_PROXIES: proxies } = config.env;
     this.trustedHeader = header ? header.toLowerCase() : null;
     this.isTrustedProxy = header && proxies ? parseTrustedProxies(proxies) : () => false;
@@ -43,7 +46,19 @@ export class AuthService {
       if (typeof c.identity !== "string") throw authError(`the ${this.trustedHeader} header was sent more than once`);
       if (c.identity.trim() && !TokensService.looksLikeToken(c.bearer)) return this.fromIdentity(c.identity, c.ip);
     }
+    if (!c.bearer && c.cookie) return this.fromCookie(c.cookie, c.ip);
     return this.fromBearer(c.bearer, c.ip);
+  }
+
+  /** A signed-in browser. Checked against the person's current state on every request. */
+  private fromCookie(cookie: string, ip: string): Principal {
+    const userId = this.web.userIdFor(cookie);
+    const user = userId ? this.users.byId(userId) : undefined;
+    if (!user) throw authError("not signed in");
+    if (user.disabled_at) throw authError("this account is disabled");
+    const token = this.tokens.credential(user.id, "web");
+    if (token.revoked_at) throw authError("web sign-in for this account was revoked");
+    return { user, token, ip };
   }
 
   private fromBearer(bearer: string | undefined, ip: string): Principal {

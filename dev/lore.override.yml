@@ -1,0 +1,11 @@
+# Layered over docker-compose.yml by dev/lore-up.sh: the development stack's server with the stand-in
+# providers turned on (as environment-set sign-in methods) and a route to them on their own network.
+services:
+  orchestrator:
+    environment:
+      LORE_SIGNIN_METHODS: ${LORE_SIGNIN_METHODS_DEV}
+    networks: [default, dev]
+networks:
+  dev:
+    name: lore-dev_default
+    external: true

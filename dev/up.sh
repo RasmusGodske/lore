@@ -10,7 +10,7 @@ pwfile=${DEV_PASSWORD_FILE:-$HOME/.lore-dev/demo-password}
 mkdir -p "$(dirname "$pwfile")" .generated
 [ -s "$pwfile" ] || { head -c 12 /dev/urandom | base64 | tr -d '/+=' > "$pwfile"; chmod 600 "$pwfile"; }
 hash=$(docker run --rm httpd:2.4-alpine htpasswd -nbBC 10 x "$(cat "$pwfile")" | cut -d: -f2 | sed 's/^\$2y/$2a/')
-lore_urls=${DEV_LORE_URLS:-http://localhost:8480}
+lore_urls=${DEV_LORE_URLS:-http://localhost:8480,http://localhost:8591}
 redirects=$(echo "$lore_urls" | tr ',' '\n' | sed 's|$|/auth/callback|; s|^|"|; s|$|"|' | paste -sd, -)
 users=""
 for u in admin ana ben chris; do
@@ -23,6 +23,8 @@ render() { # name port
 render google "${DEX_GOOGLE_PORT:-5556}"
 render authentik "${DEX_AUTHENTIK_PORT:-5557}"
 docker compose -f docker-compose.dev.yml up -d
+# Dex reads its configuration once: restart it so a changed redirect list takes effect.
+docker compose -f docker-compose.dev.yml restart dex-google dex-authentik >/dev/null
 export AWS_ACCESS_KEY_ID=devaccess AWS_SECRET_ACCESS_KEY=devsecretkey1 AWS_DEFAULT_REGION=us-east-1
 aws() { docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION amazon/aws-cli --endpoint-url "http://localhost:${DEV_S3_PORT:-8000}" "$@"; }
 for i in $(seq 30); do aws s3api list-buckets >/dev/null 2>&1 && break; sleep 1; done
