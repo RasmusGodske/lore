@@ -21,6 +21,12 @@ export class ActivityService {
       .get(...(method ? [kind, method] : [kind])) as unknown as ActivityRow | undefined;
   }
 
+  /** When and how a person last signed in. */
+  lastSignIn(userId: string): { at: string; method: string | null } | undefined {
+    const r = this.db.conn.prepare("SELECT ts, method FROM activity_events WHERE kind = 'sign-in' AND user_id = ? AND (detail IS NULL OR detail != 'test sign-in') ORDER BY id DESC LIMIT 1").get(userId) as { ts: string; method: string | null } | undefined;
+    return r && { at: r.ts, method: r.method };
+  }
+
   /** The newest event of a kind, successful or not. */
   last(kind: ActivityKind): ActivityRow | undefined {
     return this.db.conn.prepare("SELECT * FROM activity_events WHERE kind = ? ORDER BY id DESC LIMIT 1").get(kind) as unknown as ActivityRow | undefined;

@@ -15,9 +15,9 @@ export interface SessionRow {
 }
 
 /** A session row joined with the names a reader wants. */
-export interface SessionRecord extends SessionRow { user_name: string; token_label: string; kb_slug: string | null; kb_name: string | null }
+export interface SessionRecord extends SessionRow { user_name: string; user_email: string | null; token_label: string; kb_slug: string | null; kb_name: string | null }
 
-const SELECT = `SELECT s.*, u.name AS user_name, t.label AS token_label, k.slug AS kb_slug, k.name AS kb_name
+const SELECT = `SELECT s.*, u.name AS user_name, u.email AS user_email, t.label AS token_label, k.slug AS kb_slug, k.name AS kb_name
   FROM sessions s LEFT JOIN knowledge_bases k ON k.id = s.kb_id JOIN users u ON u.id = s.user_id JOIN tokens t ON t.id = s.token_id`;
 
 /** All SQL for the sessions table lives here. */
@@ -56,6 +56,23 @@ export class SessionsRepository {
     params.push(opts.limit ?? 500);
     const sql = `${SELECT} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY s.created_at DESC LIMIT ?`;
     return this.db.conn.prepare(sql).all(...params) as unknown as SessionRecord[];
+  }
+
+  /** A page of sessions, newest first, filtered. `userId` limits to one person's. */
+  search(f: { userId?: string; person?: string; state?: "open" | "closed"; kb?: string; changes?: string; from?: string; to?: string; page: number; perPage: number }): { items: SessionRecord[]; total: number } {
+    const where: string[] = []; const params: (string | number)[] = [];
+    if (f.userId) { where.push("s.user_id = ?"); params.push(f.userId); }
+    if (f.person) { where.push("(lower(COALESCE(u.email, u.name)) LIKE ?)"); params.push(`%${f.person.toLowerCase()}%`); }
+    if (f.state === "open") where.push("s.state IN ('created','active')");
+    if (f.state === "closed") where.push("s.state NOT IN ('created','active')");
+    if (f.kb) { where.push("k.slug = ?"); params.push(f.kb); }
+    if (f.changes) { where.push("s.changes = ?"); params.push(f.changes); }
+    if (f.from) { where.push("s.created_at >= ?"); params.push(f.from); }
+    if (f.to) { where.push("s.created_at <= ?"); params.push(f.to); }
+    const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const total = (this.db.conn.prepare(`SELECT COUNT(*) AS n FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN knowledge_bases k ON k.id = s.kb_id ${w}`).get(...params) as { n: number }).n;
+    const items = this.db.conn.prepare(`${SELECT} ${w} ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?`).all(...params, f.perPage, (f.page - 1) * f.perPage) as unknown as SessionRecord[];
+    return { items, total };
   }
 
   counts(): { active: number; total: number } {

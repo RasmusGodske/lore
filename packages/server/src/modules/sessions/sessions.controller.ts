@@ -7,8 +7,8 @@ import { SessionAccessGuard } from "./session-access.guard";
 import { AuditService } from "../audit";
 import { CurrentPrincipal } from "../auth";
 import type { Principal } from "../auth";
-import { AuditEventDto, CreateSessionDto, ExecDto, ExecResultDto, ListSessionsQueryDto, SessionDto } from "./dto";
-import { badRequest } from "../api";
+import { AuditEventDto, CreateSessionDto, EventOutputDto, EventsQueryDto, ExecDto, ExecResultDto, ListSessionsQueryDto, SearchSessionsQueryDto, SessionDto, SessionEventsPageDto, SessionPageDto } from "./dto";
+import { badRequest, sessionNotFound } from "../api";
 
 @ApiTags("sessions")
 @ApiBearerAuth()
@@ -28,6 +28,38 @@ export class SessionsController {
   @ZodResponse({ status: 200, type: [SessionDto] })
   list(@CurrentPrincipal() p: Principal, @Query() q: ListSessionsQueryDto) {
     return this.sessions.list({ all: q.all, userId: p.user.is_admin ? q.user : p.user.id });
+  }
+
+  @Get("search")
+  @ApiOperation({ summary: "Sessions a page at a time, newest first, with their changes (committed, none, kept on a side branch). Everyone's own; administrators may ask for scope=all and filter by person, knowledge base and date" })
+  @ZodResponse({ status: 200, type: SessionPageDto })
+  search(@CurrentPrincipal() p: Principal, @Query() q: SearchSessionsQueryDto) {
+    return this.sessions.search(p, { scope: q.scope, person: q.person, state: q.state, kb: q.kb, changes: q.changes, from: q.from, to: q.to, page: q.page, perPage: q.per_page });
+  }
+
+  @Get(":id/events")
+  @ApiOperation({ summary: "Everything one session did, newest first, a page at a time: each command with its exit code and time. A command's output is fetched separately" })
+  @ZodResponse({ status: 200, type: SessionEventsPageDto })
+  events(@CurrentPrincipal() p: Principal, @Param("id") id: string, @Query() q: EventsQueryDto) {
+    this.sessions.getFor(p, id);
+    const r = this.audit.page(id, q.page, q.per_page);
+    return {
+      total: r.total,
+      items: r.items.map((e: any) => ({
+        id: e.id, ts: e.ts, op: e.op, cmd: e.cmd, cwd: e.cwd, exit_code: e.exit_code, duration_ms: e.duration_ms, stdout_bytes: e.stdout_bytes, stderr_bytes: e.stderr_bytes,
+        has_output: !!e.has_output, truncated: !!e.truncated, detail: e.extra ? JSON.parse(e.extra) : null,
+      })),
+    };
+  }
+
+  @Get(":id/events/:eventId/output")
+  @ApiOperation({ summary: "What one command printed (the first part; the event says if it was cut)" })
+  @ZodResponse({ status: 200, type: EventOutputDto })
+  output(@CurrentPrincipal() p: Principal, @Param("id") id: string, @Param("eventId") eventId: string) {
+    this.sessions.getFor(p, id);
+    const o = this.audit.outputOf(id, Number(eventId));
+    if (!o) throw sessionNotFound(id);
+    return o;
   }
 
   @Get(":id")

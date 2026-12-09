@@ -402,3 +402,19 @@ hour) and how long to keep backups (default 90 days).
   boot: the server says so in its log and leaves it.
 - **One lore server per Docker daemon.** A starting server removes sandbox containers it does not
   know, so two servers on one daemon would remove each other's.
+
+## What the administration pages read
+
+- **Sessions a page at a time**: `GET /sessions/search` (newest first; filters: `state` open or closed, `kb`,
+  `changes`, `from`, `to`, `page`, `per_page`). Everyone gets their own; an administrator may pass
+  `scope=all` and filter by `person`. A session shows what became of its changes: `committed`, `none`,
+  `unmerged` (kept on a side branch, with the branch) or `fixed`.
+- **One session's events**: `GET /sessions/<id>/events` (newest first, paginated; each command with its exit code
+  and time) and `GET /sessions/<id>/events/<event>/output` (what that command printed, the first
+  part of it). Owner or administrator only; anyone else gets "not found".
+- **The activity log**: `GET /admin/activity` (administrators): sign-ins (refused ones too, with the address and
+  the reason), sessions opened and closed (by the agent, or after being idle), every command in full,
+  commits, commits kept on a side branch, backups and their failures; filters kind (everything, sign-ins,
+  sessions, commits, backups), person, knowledge base and date; paginated, newest first. Kept for the
+  `activity.retention_days` setting (default a year).
+- **People**: `GET /admin/users` and `/admin/users/<id>` carry the person's last successful sign-in and its method.

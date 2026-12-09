@@ -57,6 +57,13 @@ export class SessionsService {
     return s;
   }
 
+  /** Sessions a page at a time. Everyone gets their own; an administrator may ask for everyone's. */
+  search(p: Principal, f: { scope: "mine" | "all"; person?: string; state?: "open" | "closed"; kb?: string; changes?: string; from?: string; to?: string; page: number; perPage: number }) {
+    const all = f.scope === "all" && !!p.user.is_admin;
+    const r = this.repo.search({ ...f, userId: all ? undefined : p.user.id, person: all ? f.person : undefined });
+    return { items: r.items.map((x) => ({ ...toSessionDto(x), user_email: x.user_email ?? x.user_name })), total: r.total };
+  }
+
   list(opts: { all?: boolean; userId?: string } = {}): SessionDto[] {
     return this.repo.list(opts).map(toSessionDto);
   }

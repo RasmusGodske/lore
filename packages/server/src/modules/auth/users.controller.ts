@@ -5,12 +5,13 @@ import { UsersService, UserRow } from "./users.service";
 import { AdminGuard } from "./admin.guard";
 import { CreateMachineDto, CreateTokenDto, CreatedTokenDto, CreateUserDto, UpdateUserDto, UserDto } from "./dto";
 import { WebSessionsService } from "./web-sessions.service";
+import { ActivityService } from "../activity";
 import { TokensService } from "./tokens.service";
 import { badRequest } from "../api";
 
-export const toUserDto = (u: UserRow): UserDto => ({
+const toUserDto = (u: UserRow): UserDto => ({
   id: u.id, name: u.name, email: u.email, kind: u.kind, admin: u.is_admin === 1, disabled: !!u.disabled_at,
-  needs_email: u.kind === "person" && !u.email, created_at: u.created_at,
+  needs_email: u.kind === "person" && !u.email, created_at: u.created_at, last_sign_in_at: null, last_sign_in_method: null,
 });
 
 @ApiTags("users")
@@ -18,22 +19,32 @@ export const toUserDto = (u: UserRow): UserDto => ({
 @UseGuards(AdminGuard)
 @Controller("admin/users")
 export class UsersController {
-  constructor(private readonly users: UsersService, private readonly tokens: TokensService, private readonly web: WebSessionsService) {}
+  constructor(private readonly users: UsersService, private readonly tokens: TokensService, private readonly web: WebSessionsService, private readonly activity: ActivityService) {}
+
+  private dto(u: UserRow): UserDto {
+    const last = this.activity.lastSignIn(u.id);
+    return { ...toUserDto(u), last_sign_in_at: last?.at ?? null, last_sign_in_method: last?.method ?? null };
+  }
 
   @Get()
   @ZodResponse({ status: 200, type: [UserDto], description: "All users (admin only)" })
-  list() { return this.users.list().map(toUserDto); }
+  list() { return this.users.list().map((u) => this.dto(u)); }
+
+  @Get(":id")
+  @ApiOperation({ summary: "One user (admin only)" })
+  @ZodResponse({ status: 200, type: UserDto })
+  one(@Param("id") id: string) { const u = this.users.byId(id); if (!u) throw badRequest(`no user '${id}'`); return this.dto(u); }
 
   @Post()
   @ZodResponse({ status: 201, type: UserDto, description: "Add a person by email (admin only). They can sign in once they are on the list; there is no automatic account creation" })
-  create(@Body() body: CreateUserDto) { return toUserDto(this.users.createPerson(body.email, body.admin)); }
+  create(@Body() body: CreateUserDto) { return this.dto(this.users.createPerson(body.email, body.admin)); }
 
   @Post("machines")
   @ApiOperation({ summary: "Create a machine account with its first token (admin only). The token is shown once; lore keeps only a hash" })
   createMachine(@Body() body: CreateMachineDto) {
     const user = this.users.createMachine(body.name);
     const { token, row } = this.tokens.create(user.id, body.label);
-    return { user: toUserDto(user), token: { id: row.id, label: row.label, created_at: row.created_at, last_used_at: row.last_used_at, revoked_at: row.revoked_at, token } };
+    return { user: this.dto(user), token: { id: row.id, label: row.label, created_at: row.created_at, last_used_at: row.last_used_at, revoked_at: row.revoked_at, token } };
   }
 
   @Patch(":id")
@@ -46,7 +57,7 @@ export class UsersController {
     if (losesAdmin && this.users.adminCount() <= 1) throw badRequest("this is the last administrator; make someone else one first");
     const updated = this.users.update(id, body);
     if (body.disabled) this.web.endAllFor(id);
-    return toUserDto(updated);
+    return this.dto(updated);
   }
 
   @Post(":id/tokens")
