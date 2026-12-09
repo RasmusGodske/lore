@@ -8,7 +8,9 @@ import { randomBytes } from "node:crypto";
  */
 export function serverTrouble(error: unknown, log: Logger, where = "request"): string {
   const reference = randomBytes(4).toString("hex");
-  const detail = error instanceof Error ? error.message : typeof error === "object" && error && "getResponse" in error ? JSON.stringify((error as { getResponse(): unknown }).getResponse()) : String(error);
+  // A TransportError's own message is a generic label; what went wrong is in its response body.
+  const body = typeof error === "object" && error && "getResponse" in error ? ((error as { getResponse(): { error?: { message?: string } } }).getResponse()?.error?.message) : undefined;
+  const detail = body ?? (error instanceof Error ? error.message : String(error));
   log.error(`server trouble during ${where}, reference ${reference}: ${detail}`, error instanceof Error ? error.stack : undefined);
   return `the server could not complete this; ask an administrator (reference ${reference})`;
 }
