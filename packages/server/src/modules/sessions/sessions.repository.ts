@@ -75,6 +75,11 @@ export class SessionsRepository {
     return { items, total };
   }
 
+  /** Remove ended sessions older than `iso`; their audit events must already be gone. */
+  purgeEndedBefore(iso: string): number {
+    return this.db.conn.prepare("DELETE FROM sessions WHERE state NOT IN ('created','active') AND COALESCE(closed_at, last_activity_at) < ? AND id NOT IN (SELECT session_id FROM audit_events)").run(iso).changes as number;
+  }
+
   counts(): { active: number; total: number } {
     const r = this.db.conn.prepare("SELECT SUM(CASE WHEN state IN ('active','created') THEN 1 ELSE 0 END) AS active, COUNT(*) AS total FROM sessions").get() as { active: number | null; total: number };
     return { active: r.active ?? 0, total: r.total };

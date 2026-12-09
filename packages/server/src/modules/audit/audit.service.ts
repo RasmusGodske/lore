@@ -57,6 +57,11 @@ export class AuditService {
     );
   }
 
+  /** Remove the events of sessions that ended before `iso`. Returns how many events went. */
+  purgeEndedBefore(iso: string): number {
+    return this.db.conn.prepare("DELETE FROM audit_events WHERE session_id IN (SELECT id FROM sessions WHERE state NOT IN ('created','active') AND COALESCE(closed_at, last_activity_at) < ?)").run(iso).changes as number;
+  }
+
   forSession(sessionId: string): AuditRow[] {
     return this.db.conn.prepare("SELECT * FROM audit_events WHERE session_id = ? ORDER BY id").all(sessionId) as unknown as AuditRow[];
   }

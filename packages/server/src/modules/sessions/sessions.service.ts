@@ -10,6 +10,7 @@ import { TransportError, badRequest, forbidden, sessionNotFound } from "../api";
 import type { Principal } from "../auth";
 import { AccessService, KnowledgeBasesService } from "../knowledge";
 import { SettingsService } from "../settings";
+import { ActivityService } from "../activity";
 import { now } from "../database";
 import type { SessionDto, ExecResultDto } from "./dto";
 
@@ -38,6 +39,7 @@ export class SessionsService {
     private readonly kbs: KnowledgeBasesService,
     private readonly users: UsersService,
     private readonly settings: SettingsService,
+    private readonly activity: ActivityService,
   ) {}
 
   touch(id: string): void { this.repo.touch(id); }
@@ -132,6 +134,17 @@ export class SessionsService {
     if (!s || (s.state !== "active" && s.state !== "created")) throw sessionNotFound(id);
     await this.teardown(s, "closed", "closed by caller", this.actor(p));
     return this.get(id);
+  }
+
+  /**
+   * Keep what the activity setting says: sessions, their commands and the other activity older than the retention (default a year)
+   * are removed. What the knowledge base's own history holds (the commits) is never touched.
+   */
+  purgeOld(): { events: number; sessions: number; activity: number } {
+    const days = this.settings.get<number>("activity.retention_days") ?? 365;
+    const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
+    const events = this.audit.purgeEndedBefore(cutoff);
+    return { events, sessions: this.repo.purgeEndedBefore(cutoff), activity: this.activity.purgeBefore(cutoff) };
   }
 
   /** Sessions idle past the timeout are closed like any other: their changes are committed. */
