@@ -21,6 +21,8 @@ export const EnvSchema = z.object({
   LORE_EXEC_OUTPUT_CAP_BYTES: num(1024 * 1024),
   LORE_AUDIT_HEAD_BYTES: num(64 * 1024),
   LORE_SEED_DIR: z.string().default("/app/seed"),
+  /** The built web UI (packages/web/dist). Served on the same origin as the API; absent means API only. */
+  LORE_WEB_DIR: z.string().default("/app/web"),
   LORE_DOCKER_SOCKET: z.string().default("/var/run/docker.sock"),
   /** Baked into the image at build time by the release workflow; "dev" for local builds. */
   LORE_VERSION: z.string().default("dev"),

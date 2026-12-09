@@ -58,6 +58,6 @@ export class MethodsController {
   async test(@Param("id") id: string, @Req() req: Request, @Res() res: Response) {
     const m = this.methods.get(id);
     if (!m) throw badRequest(`no sign-in method '${id}'`);
-    res.redirect(302, await this.signin.begin({ method: m, purpose: "test", baseUrl: this.signin.baseUrl(req), returnTo: "/settings" }));
+    res.redirect(302, await this.signin.begin({ method: m, purpose: "test", baseUrl: this.signin.baseUrl(req), returnTo: "/manage/settings" }));
   }
 }

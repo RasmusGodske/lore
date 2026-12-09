@@ -107,7 +107,7 @@ describe("connecting an app", { skip: stack ? false : skipReason }, async () => 
   });
 
   it("lists the app on the person's page, and Disconnect stops it at once", async () => {
-    const p = new Provider(); const client = await connect(p);
+    const p = new Provider(); await connect(p);
     const apps = await (await fetch(`${lore}/me/apps`, { headers: cookie() })).json() as any[];
     const mine = apps.filter((a) => a.name === "Test Claude").at(-1); // the one just connected
     assert.ok(mine);
@@ -116,7 +116,6 @@ describe("connecting an app", { skip: stack ? false : skipReason }, async () => 
     assert.equal(direct.status, 401);
     const refresh = await fetch(`${lore}/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: p.saved!.refresh_token!, client_id: (p.info as any).client_id }) });
     assert.equal(refresh.status, 400);
-    void client;
   });
 
   it("stops a person's apps when they are disabled, or lose their access", async () => {

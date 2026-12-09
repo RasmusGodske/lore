@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { stackTier, skipReason } from "../../../test/support/stack";
-import { dexAvailable, dexPassword, signInAs } from "../../../test/support/dex";
+import { dexAvailable, signInAs } from "../../../test/support/dex";
 
 const stack = stackTier();
 const PORT = 8591;
@@ -79,8 +79,6 @@ describe("first start", { skip: stack ? false : skipReason }, async () => {
     assert.equal((await post("/setup/code", { code })).status, 404);
     assert.equal((await fetch(`${url}/auth/start/google?setup=1&email=x@example.com`, { redirect: "manual", headers: { cookie: setupCookie } })).status, 403);
   });
-
-  void dexPassword;
 });
 
 /** signInAs, with an arbitrary cookie on the start request (the setup cookie). */

@@ -4,7 +4,6 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { stackTier, skipReason, Api, freshKb } from "../../../test/support/stack";
 import { dexAvailable, signInAs } from "../../../test/support/dex";
 
@@ -65,13 +64,12 @@ describe("signing in", { skip: stack ? false : skipReason }, async () => {
   });
 
   it("turns away an address nobody added, shows nothing of the server, and records the attempt", async () => {
-    const l = await signInAs(lore, "/auth/start/google", "chris@example.com");
-    // chris may or may not have been added by another test; make sure he is not
-    const list = (await root.call("GET", "/admin/users")).json as any[];
-    if (list.some((u) => u.email === "chris@example.com")) return;
+    const stranger = "nobody@example.com"; // a stand-in user nobody ever adds
+    assert.equal(((await root.call("GET", "/admin/users")).json as any[]).some((u) => u.email === stranger), false);
+    const l = await signInAs(lore, "/auth/start/google", stranger);
     assert.equal(l.cookie, null);
     assert.match(l.location, /^\/signin\/refused\?/);
-    assert.match(l.location, /email=chris%40example.com/);
+    assert.match(l.location, /email=nobody%40example.com/);
   });
 
   it("does not let the same callback be used twice, or a made-up state", async () => {
@@ -126,7 +124,6 @@ describe("signing in", { skip: stack ? false : skipReason }, async () => {
     const kb = await freshKb(stack!);
     const { cookie } = await signInAs(lore, "/auth/start/google", ben);
     const api = cookieApi(cookie!);
-    assert.deepEqual(await (await api.get("/knowledge-bases")).json(), (await (await api.get("/knowledge-bases")).json()));
     assert.ok(!((await (await api.get("/knowledge-bases")).json()) as any[]).some((k) => k.slug === kb));
     await root.call("PUT", `/knowledge-bases/${kb}/grants/${benId}`, { level: "read" });
     assert.ok(((await (await api.get("/knowledge-bases")).json()) as any[]).some((k) => k.slug === kb && k.grant === "read"));
@@ -136,6 +133,5 @@ describe("signing in", { skip: stack ? false : skipReason }, async () => {
     assert.equal((await root.call("POST", `/admin/users/${benId}/tokens`, { label: "nope" })).status, 400);
     const { cookie } = await signInAs(lore, "/auth/start/google", ben);
     assert.equal((await cookieApi(cookie!).post("/tokens", true, { label: "nope" })).status, 400);
-    void randomBytes;
   });
 });

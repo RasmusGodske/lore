@@ -940,6 +940,235 @@
         ]
       }
     },
+    "/knowledge-bases/{slug}/tree": {
+      "get": {
+        "operationId": "ContentController_tree",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "required": false,
+            "in": "query",
+            "description": "A path inside the knowledge base, without a leading slash; empty is the root",
+            "schema": {
+              "maxLength": 1000,
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "required": false,
+            "in": "query",
+            "description": "main (the default) or a commit",
+            "schema": {
+              "pattern": "^(main|[0-9a-f]{7,40})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TreeEntryDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The files and folders directly inside a folder (the root by default), folders first, with when each last changed and by whom",
+        "tags": [
+          "browsing"
+        ]
+      }
+    },
+    "/knowledge-bases/{slug}/file": {
+      "get": {
+        "operationId": "ContentController_file",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "required": false,
+            "in": "query",
+            "description": "A path inside the knowledge base, without a leading slash; empty is the root",
+            "schema": {
+              "maxLength": 1000,
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "required": false,
+            "in": "query",
+            "description": "main (the default) or a commit",
+            "schema": {
+              "pattern": "^(main|[0-9a-f]{7,40})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A document: its text, its front matter parsed, and its body; an old version when rev is a commit",
+        "tags": [
+          "browsing"
+        ]
+      }
+    },
+    "/knowledge-bases/{slug}/history": {
+      "get": {
+        "operationId": "ContentController_history",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "required": false,
+            "in": "query",
+            "description": "A path inside the knowledge base, without a leading slash; empty is the root",
+            "schema": {
+              "maxLength": 1000,
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "required": false,
+            "in": "query",
+            "description": "main (the default) or a commit",
+            "schema": {
+              "pattern": "^(main|[0-9a-f]{7,40})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommitDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The commits that touched a file or folder, newest first: when, who, the session it came from and its purpose",
+        "tags": [
+          "browsing"
+        ]
+      }
+    },
+    "/knowledge-bases/{slug}/diff": {
+      "get": {
+        "operationId": "ContentController_diff",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 1000,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sha",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "pattern": "^[0-9a-f]{7,40}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiffDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What one commit changed in one file, as a unified diff",
+        "tags": [
+          "browsing"
+        ]
+      }
+    },
     "/auth/methods": {
       "get": {
         "operationId": "SigninController_list",
@@ -2569,6 +2798,152 @@
         "required": [
           "level"
         ]
+      },
+      "TreeEntryDto_Output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "dir",
+              "file"
+            ]
+          },
+          "size": {
+            "type": "number",
+            "nullable": true
+          },
+          "last_changed": {
+            "type": "string",
+            "nullable": true
+          },
+          "changed_by": {
+            "type": "string",
+            "description": "The email of the newest commit's author",
+            "nullable": true
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "type",
+          "size",
+          "last_changed",
+          "changed_by"
+        ],
+        "additionalProperties": false
+      },
+      "DocumentDto_Output": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "rev": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "binary": {
+            "type": "boolean"
+          },
+          "too_large": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "description": "The whole file; null if binary or too large",
+            "nullable": true
+          },
+          "front_matter": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The YAML front matter, or null when the file has none"
+          },
+          "body": {
+            "type": "string",
+            "description": "The text after the front matter"
+          }
+        },
+        "required": [
+          "path",
+          "rev",
+          "size",
+          "binary",
+          "too_large",
+          "text",
+          "front_matter",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "CommitDto_Output": {
+        "type": "object",
+        "properties": {
+          "sha": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string",
+            "description": "The session's purpose"
+          },
+          "session": {
+            "type": "string",
+            "description": "The session this commit came from",
+            "nullable": true
+          }
+        },
+        "required": [
+          "sha",
+          "at",
+          "by",
+          "subject",
+          "session"
+        ],
+        "additionalProperties": false
+      },
+      "DiffDto_Output": {
+        "type": "object",
+        "properties": {
+          "sha": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "diff": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "path",
+          "diff"
+        ],
+        "additionalProperties": false
       },
       "PublicMethodDto_Output": {
         "type": "object",
