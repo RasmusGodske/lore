@@ -24,7 +24,16 @@ export class ReaperService implements OnModuleInit {
     this.scheduler.addInterval("reaper", timer);
   }
 
+  private lastPurge = 0;
+
   async tick() {
+    try {
+      if (Date.now() - this.lastPurge > 86_400_000) {
+        this.lastPurge = Date.now();
+        const r = this.sessions.purgeOld();
+        if (r.events || r.sessions || r.activity) this.log.log(`retention: removed ${r.sessions} session(s), ${r.events} event(s), ${r.activity} activity record(s)`);
+      }
+    } catch (e) { this.log.error(`retention purge failed: ${String(e)}`); }
     try {
       const n = await this.sessions.reapIdle();
       if (n) this.log.log(`reaped ${n} idle session(s)`);
