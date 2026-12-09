@@ -8,7 +8,7 @@ import { shortId } from "./ids";
 export interface Gateway { id: string; name: string; issuer: string; audience: string; email_claim: string; internal_address: string | null; enabled: number; created_at: string; trust_unverified_email: number }
 
 export type GatewayVerdict =
-  | { ok: true; gateway: Gateway; email: string }
+  | { ok: true; gateway: Gateway; email: string; subject: string }
   | { ok: false; reason: string };
 
 /** The three dot-separated parts of a JWT, which no lore token or app token has. */
@@ -74,7 +74,8 @@ export class GatewaysService {
         if (typeof email !== "string" || !email.trim()) { last = `the token has no ${gateway.email_claim} claim`; continue; }
         // The address is the identity, so the provider must say it is verified (absent counts as not verified) unless the gateway is told to trust it.
         if (payload.email_verified !== true && !(gateway.trust_unverified_email && payload.email_verified === undefined)) { last = "the provider has not verified the address"; continue; }
-        return { ok: true, gateway, email: email.trim().toLowerCase() };
+        if (typeof payload.sub !== "string" || !payload.sub) { last = "the token has no sub claim"; continue; }
+        return { ok: true, gateway, email: email.trim().toLowerCase(), subject: payload.sub };
       } catch (e) { last = e instanceof Error ? e.message : String(e); }
     }
     return { ok: false, reason: last };

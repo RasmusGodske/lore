@@ -6,7 +6,7 @@ import { DockerService } from "../docker";
 import { GitRepoService } from "../git";
 import { AuditService } from "../audit";
 import { shortId, UsersService, AppsService } from "../auth";
-import { TransportError, badRequest, forbidden, sessionNotFound } from "../api";
+import { RateLimiter, TransportError, badRequest, forbidden, ipBucket, sessionNotFound } from "../api";
 import type { Principal } from "../auth";
 import { AccessService, KnowledgeBasesService } from "../knowledge";
 import { SettingsService } from "../settings";
@@ -41,7 +41,17 @@ export class SessionsService {
     private readonly settings: SettingsService,
     private readonly activity: ActivityService,
     private readonly apps: AppsService,
+    private readonly limiter: RateLimiter,
   ) {}
+
+  /**
+   * A session that does not exist for this caller: it is "not found" whether it is missing or someone else's, and a caller who keeps
+   * asking after ids that are not theirs is slowed down (the ids are short).
+   */
+  private miss(p: Principal, id: string): never {
+    this.limiter.enforce(`session-miss:${ipBucket(p.ip)}`, 30, 60_000, "requests for sessions that are not yours");
+    throw sessionNotFound(id);
+  }
 
   touch(id: string): void { this.repo.touch(id); }
 
@@ -55,8 +65,9 @@ export class SessionsService {
 
   /** One session, for its owner or an administrator; anyone else gets "not found". */
   getFor(p: Principal, id: string): SessionDto {
-    const s = this.get(id);
-    if (s.user_id !== p.user.id && !p.user.is_admin) throw new TransportError(102, `session '${id}' not found`, 404);
+    let s: SessionDto;
+    try { s = this.get(id); } catch { this.miss(p, id); }
+    if (s.user_id !== p.user.id && !p.user.is_admin) this.miss(p, id);
     return s;
   }
 
@@ -121,9 +132,9 @@ export class SessionsService {
   }
 
   async exec(p: Principal, id: string, command: string, opts: ExecOptions = {}): Promise<ExecResultDto> {
-    const s = this.requireActive(id);
+    const s = this.requireActive(id, p);
     // A session acts as its person and only they drive it: an administrator may look at it and end it, never type into it.
-    if (s.user_id !== p.user.id) throw forbidden(`session '${id}' belongs to ${s.user_id === p.user.id ? "you" : "someone else"}; only its owner may run commands in it`);
+    if (s.user_id !== p.user.id) { if (!p.user.is_admin) this.miss(p, id); throw forbidden("an administrator may end a session but only its owner may run commands in it"); }
     // Access is asked on every call, here too: when the person loses their grant, or the knowledge base is archived, the session ends.
     const kb = s.kb_id ? this.kbs.byId(s.kb_id) : undefined;
     if (!kb || kb.archived_at || !this.access.levelFor(p.user, kb)) {
@@ -154,8 +165,10 @@ export class SessionsService {
 
   async close(p: Principal, id: string): Promise<SessionDto> {
     const s = this.repo.get(id);
-    if (!s || (s.state !== "active" && s.state !== "created")) throw sessionNotFound(id);
-    if (!(await this.teardown(s, "closed", "closed by caller", this.actor(p)))) throw sessionNotFound(id);
+    if (!s || (s.state !== "active" && s.state !== "created")) this.miss(p, id);
+    // The check lives here, not only in the HTTP route: every way in (the API, MCP) ends a session through this method.
+    if (s!.user_id !== p.user.id && !p.user.is_admin) this.miss(p, id);
+    if (!(await this.teardown(s!, "closed", "closed by caller", this.actor(p)))) this.miss(p, id);
     return this.get(id);
   }
 
@@ -219,24 +232,25 @@ export class SessionsService {
       try { await this.docker.removeSandbox(s.container_id); }
       catch (e) { this.log.warn(`failed to remove sandbox of ${s.id}: ${String(e)}`); }
     }
+    let note: string | undefined;
     try {
-      await this.commit(s);
+      note = await this.commit(s);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       this.audit.record({ session_id: s.id, op: "fail", extra: { error: `committing failed: ${msg}` } });
       this.repo.setChanges(s.id, "failed");
       this.repo.setState(s.id, "failed", { closed_at: now(), close_reason: `${reason}; committing failed: ${msg}` });
-      this.log.error(`session ${s.id}: committing failed, workspace kept: ${msg}`);
+      this.log.error(`session ${s.id}: committing failed, workspace kept (never removed automatically): ${msg}`);
       return true;
     }
     this.git.deleteWorkspace(s.id);
-    this.repo.setState(s.id, state, { closed_at: now(), close_reason: reason });
+    this.repo.setState(s.id, state, { closed_at: now(), close_reason: note ? `${reason}; kept on a side branch: ${note}` : reason });
     this.log.log(`session ${s.id} ${state}: ${reason}`);
     return true;
   }
 
   /** Commit the workspace as the session's person, if they may still write; flag a commit that could not be merged. */
-  private async commit(s: SessionRow) {
+  private async commit(s: SessionRow): Promise<string | undefined> {
     const kb = s.kb_id ? this.kbs.byId(s.kb_id) : undefined;
     const user = this.users.byId(s.user_id);
     if (!kb || !user || s.read_only || !s.base_commit) { this.repo.setChanges(s.id, "none"); return; }
@@ -261,12 +275,14 @@ export class SessionsService {
       return;
     }
     this.repo.setChanges(s.id, "unmerged", { commit_sha: r.sha, unmerged_branch: r.branch });
-    this.audit.record({ session_id: s.id, op: "unmerged", extra: { branch: r.branch, commit: r.sha, author: email } });
+    this.audit.record({ session_id: s.id, op: "unmerged", extra: { branch: r.branch, commit: r.sha, author: email, reason: r.reason } });
+    return r.reason;
   }
 
-  private requireActive(id: string): SessionRow {
+  private requireActive(id: string, p: Principal): SessionRow {
     const s = this.repo.get(id);
-    if (!s || s.state !== "active" || !s.container_id) throw sessionNotFound(id);
+    if (!s || s.state !== "active" || !s.container_id) this.miss(p, id);
+    if (s!.user_id !== p.user.id && !p.user.is_admin) this.miss(p, id);
     return s;
   }
 

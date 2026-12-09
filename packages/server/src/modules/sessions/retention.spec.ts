@@ -21,7 +21,7 @@ describe("retention", async () => {
   const config = new ConfigService(); const db = new DatabaseService(config); db.onModuleInit();
   const settings = new SettingsService(db, config); const audit = new AuditService(db, config); const activity = new ActivityService(db);
   const repo = new SessionsRepository(db);
-  const svc = new SessionsService(repo, config, {} as never, {} as never, audit, {} as never, {} as never, {} as never, settings, activity, { purgeUnusedClients: () => 0 } as never);
+  const svc = new SessionsService(repo, config, {} as never, {} as never, audit, {} as never, {} as never, {} as never, settings, activity, { purgeUnusedClients: () => 0 } as never, {} as never);
   after(() => { db.onModuleDestroy(); fs.rmSync(dir, { recursive: true, force: true }); });
 
   const day = 86_400_000;
@@ -46,6 +46,14 @@ describe("retention", async () => {
     assert.deepEqual(ids, ["open", "recent"], "an open session is never purged, however old");
     assert.equal((db.conn.prepare("SELECT COUNT(*) AS n FROM audit_events").get() as { n: number }).n, 2);
     assert.equal((db.conn.prepare("SELECT COUNT(*) AS n FROM activity_events").get() as { n: number }).n, 1);
+  });
+
+  it("(N8) never offers the workspace of a session whose commit failed for removal: the work in it is all that is left", () => {
+    const ts = new Date(Date.now() - 3 * day).toISOString();
+    db.conn.prepare("INSERT INTO sessions (id, state, branch, workspace, git_token_hash, user_id, token_id, created_at, last_activity_at, closed_at, changes) VALUES ('stuck','failed','b','w','r9','u','t',?,?,?, 'failed')").run(ts, ts, ts);
+    db.conn.prepare("INSERT INTO sessions (id, state, branch, workspace, git_token_hash, user_id, token_id, created_at, last_activity_at, closed_at, changes) VALUES ('normal','closed','b','w','r10','u','t',?,?,?, 'committed')").run(ts, ts, ts);
+    const ids = repo.endedBefore(new Date(Date.now() - day).toISOString()).map((r) => r.id);
+    assert.ok(ids.includes("normal") && !ids.includes("stuck"));
   });
 
   it("follows the setting", () => {

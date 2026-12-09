@@ -61,6 +61,8 @@ export class AuthService {
     const user = this.users.byEmail(v.email);
     if (!user || user.kind !== "person") throw authError("this token was not accepted");
     if (user.disabled_at) throw authError("this account is disabled");
+    // The address is the identity, so the provider's own id for the person is held to as it is at sign-in: an address that changed hands there is refused.
+    if (!this.users.bindIdentity(user.id, v.gateway.issuer, v.subject)) throw authError("this token was not accepted");
     return { user, token: this.tokens.credential(user.id, v.gateway.name, `gateway-${v.gateway.id}`), ip, via: "gateway" };
   }
 

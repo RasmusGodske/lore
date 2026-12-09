@@ -8,6 +8,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { stackTier, skipReason } from "../../../test/support/stack";
@@ -53,6 +54,16 @@ describe("first start", { skip: stack ? false : skipReason }, async () => {
     assert.equal((await post("/setup/code", { code: "AAAA-AAAA" })).status, 401);
     const r = await fetch(`${url}/auth/start/google?setup=1&email=ana@example.com`, { redirect: "manual" });
     assert.equal(r.status, 403);
+  });
+
+  it("(N8) says why signing in cannot work yet: with no public address, a request for any host but localhost is told to set one", async () => {
+    const local = (await (await fetch(`${url}/setup/status`)).json()) as any;
+    assert.equal(local.problem, null);
+    const asHost = (h: string) => new Promise<any>((resolve, reject) => {
+      const rq = http.request({ host: "localhost", port: PORT, path: "/setup/status", headers: { host: h } }, (res) => { let b = ""; res.on("data", (c) => (b += c)); res.on("end", () => resolve(JSON.parse(b))); });
+      rq.on("error", reject); rq.end();
+    });
+    assert.match((await asHost("203.0.113.5")).problem, /public address/);
   });
 
   it("(21) locks a guesser out for the minute without locking first start out for everyone", async () => {

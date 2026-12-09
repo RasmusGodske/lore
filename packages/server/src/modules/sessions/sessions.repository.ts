@@ -94,7 +94,7 @@ export class SessionsRepository {
   }
 
   endedBefore(cutoffIso: string): SessionRow[] {
-    return this.db.conn.prepare("SELECT * FROM sessions WHERE state IN ('failed','closed','expired') AND COALESCE(closed_at, last_activity_at) < ?").all(cutoffIso) as unknown as SessionRow[];
+    return this.db.conn.prepare("SELECT * FROM sessions WHERE state IN ('failed','closed','expired') AND changes != 'failed' AND COALESCE(closed_at, last_activity_at) < ?").all(cutoffIso) as unknown as SessionRow[];
   }
 
   setState(id: string, state: SessionState, extra: Partial<Pick<SessionRow, "container_id" | "base_commit" | "main_at_open" | "closed_at" | "close_reason">> = {}): void {

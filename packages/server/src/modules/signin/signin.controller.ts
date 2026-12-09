@@ -3,7 +3,7 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { ZodResponse } from "nestjs-zod";
 import type { Request, Response } from "express";
 import { clientIp, readSessionCookie, sessionCookieName, WebSessionsService } from "../auth";
-import { Public, RateLimiter, badRequest, forbidden } from "../api";
+import { Public, RateLimiter, badRequest, forbidden, ipBucket } from "../api";
 import { MethodsService } from "./methods.service";
 import { SetupService } from "./setup.service";
 import { SigninService, safeReturn } from "./signin.service";
@@ -29,7 +29,7 @@ export class SigninController {
   @Get("auth/start/:id")
   @ApiOperation({ summary: "Send the browser to the provider. With setup=1 and email=, this is the first administrator's sign-in" })
   async start(@Param("id") id: string, @Query("return") ret: string | undefined, @Query("setup") isSetup: string | undefined, @Query("email") email: string | undefined, @Req() req: Request, @Res() res: Response) {
-    this.limiter.enforce(`signin:${clientIp(req)}`, 30, 60_000, "sign-in attempts");
+    this.limiter.enforce(`signin:${ipBucket(clientIp(req))}`, 30, 60_000, "sign-in attempts");
     const method = this.methods.enabled().find((m) => m.id === id);
     if (!method) throw badRequest(`no sign-in method '${id}' is turned on`);
     let expectEmail: string | undefined;
@@ -52,7 +52,7 @@ export class SigninController {
   @Get("auth/callback")
   @ApiOperation({ summary: "Where the provider sends the browser back; signs the person in, or says why not" })
   async callback(@Query() q: { code?: string; state?: string; error?: string }, @Req() req: Request, @Res() res: Response) {
-    this.limiter.enforce(`signin:${clientIp(req)}`, 30, 60_000, "sign-in attempts");
+    this.limiter.enforce(`signin:${ipBucket(clientIp(req))}`, 30, 60_000, "sign-in attempts");
     const o = await this.signin.finish(q, clientIp(req), cookieOf(req, "lore_login"));
     res.append("Set-Cookie", "lore_login=; Max-Age=0; Path=/auth");
     const secure = this.signin.baseUrl(req).startsWith("https:");
@@ -72,7 +72,7 @@ export class SigninController {
   @Post("auth/logout")
   @ApiOperation({ summary: "Sign out of this browser" })
   logout(@Req() req: Request, @Res() res: Response) {
-    const cookie = readSessionCookie(req.headers.cookie);
+    const cookie = readSessionCookie(req.headers.cookie, req.protocol === "https");
     if (req.headers["x-lore-csrf"] !== "1") throw forbidden("requests that change something must carry the header X-Lore-Csrf: 1");
     if (cookie) this.web.end(cookie);
     res.append("Set-Cookie", "lore_session=; Max-Age=0; Path=/"); res.append("Set-Cookie", "__Host-lore_session=; Max-Age=0; Path=/; Secure");
@@ -84,13 +84,15 @@ export class SigninController {
   @ZodResponse({ status: 200, type: SetupStatusDto })
   status(@Req() req: Request) {
     const needed = this.setup.needed();
-    return { needed, code_verified: needed && this.setup.valid(cookieOf(req, "lore_setup")), methods: needed ? this.methods.enabled().map((m) => ({ id: m.id, name: m.name, kind: m.kind })) : [] };
+    let problem: string | null = null;
+    try { this.signin.baseUrl(req); } catch (e) { problem = (e as { getResponse?: () => { error?: { message?: string } } }).getResponse?.().error?.message ?? "the server's public address is not set"; }
+    return { needed, problem: needed ? problem : null, code_verified: needed && this.setup.valid(cookieOf(req, "lore_setup")), methods: needed ? this.methods.enabled().map((m) => ({ id: m.id, name: m.name, kind: m.kind })) : [] };
   }
 
   @Post("setup/code")
   @ApiOperation({ summary: "Enter the one-time setup code from the server's log" })
   code(@Body() body: SetupCodeDto, @Req() req: Request, @Res() res: Response) {
-    const token = this.setup.verify(body.code, clientIp(req));
+    const token = this.setup.verify(body.code, ipBucket(clientIp(req)));
     const secure = this.signin.baseUrl(req).startsWith("https:");
     res.append("Set-Cookie", `lore_setup=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=1800${secure ? "; Secure" : ""}`);
     res.status(200).json({ ok: true });

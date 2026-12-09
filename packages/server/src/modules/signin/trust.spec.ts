@@ -41,9 +41,9 @@ describe("identity binding (11)", async () => {
   const { ConfigService } = await import("../config/config.service");
   const { DatabaseService } = await import("../database/database.service");
   const { SettingsService } = await import("../settings/settings.service");
-  const { MethodsService } = await import("./methods.service");
+  const { UsersService } = await import("../auth/users.service");
   const config = new ConfigService(); const db = new DatabaseService(config); db.onModuleInit();
-  const methods = new MethodsService(db, new SettingsService(db, config));
+  const methods = new UsersService(db); void SettingsService;
   before(() => { db.conn.prepare("INSERT INTO users (id, name, is_admin, created_at, email) VALUES ('u1','ana@example.com',0,'2026-01-01','ana@example.com')").run(); });
 
   it("remembers the provider's own id at the first sign-in and refuses another for the same address", () => {
@@ -76,8 +76,11 @@ describe("the public address and cookies (10, 23)", async () => {
   it("(23) names the session cookie with the __Host- prefix over https, and reads either name", () => {
     assert.equal(sessionCookieName(true), "__Host-lore_session");
     assert.equal(sessionCookieName(false), "lore_session");
-    assert.equal(readSessionCookie("a=1; __Host-lore_session=abc; b=2"), "abc");
+    assert.equal(readSessionCookie("a=1; __Host-lore_session=abc; b=2", true), "abc");
     assert.equal(readSessionCookie("lore_session=xyz"), "xyz");
+    assert.equal(readSessionCookie("__Host-lore_session=abc; lore_session=planted", true), "abc");
+    assert.equal(readSessionCookie("lore_session=planted", true), undefined, "(N7) over https a plain cookie a sibling site planted is not read");
+    assert.equal(readSessionCookie("__Host-lore_session=abc", false), undefined);
     assert.equal(readSessionCookie("x_lore_session=nope"), undefined);
   });
 });

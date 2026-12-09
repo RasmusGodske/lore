@@ -106,14 +106,18 @@ describe("exposure", { skip: stack ? false : skipReason }, async () => {
   });
 
   describe("brute force", () => {
-    it("locks an address out after too many bad credentials, machine tokens included, and the lock-out is that address's alone", async () => {
+    it("(N4) slows a guesser after too many bad credentials, machine tokens included, but never refuses a valid credential, nor counts a request that offers none", async () => {
       const ip = fakeIp(); const real = await freshUser(stack!);
       let last = 401; let n = 0;
       while (last === 401 && n < 30 * SCALE + 5) { last = (await raw("/me", { ip, headers: { authorization: `Bearer lore_${"0".repeat(48)}` } })).status; n++; }
       assert.equal(last, 429, "a guesser is slowed down");
       assert.ok(n > 30 * SCALE, "not before the limit");
-      assert.equal((await raw("/me", { ip, headers: { authorization: `Bearer ${real.api.token}` } })).status, 429, "while locked out even a right token waits");
-      assert.equal((await raw("/me", { ip: fakeIp(), headers: { authorization: `Bearer ${real.api.token}` } })).status, 200, "another address is unaffected");
+      assert.equal((await raw("/me", { ip, headers: { authorization: `Bearer ${real.api.token}` } })).status, 200, "a right token is never refused, whoever else is guessing from the address");
+      assert.equal((await raw("/me", { ip, headers: { authorization: `Bearer lore_${"1".repeat(48)}` } })).status, 429, "while another wrong one still is");
+      assert.equal((await raw("/me", { ip: fakeIp(), headers: { authorization: `Bearer lore_${"1".repeat(48)}` } })).status, 401, "another address is unaffected");
+      const quiet = fakeIp(); let statuses = new Set<number>();
+      for (let i = 0; i < 30 * SCALE + 20; i++) statuses.add((await raw("/me", { ip: quiet })).status);
+      assert.deepEqual([...statuses], [401], "asking with no credentials at all is never counted as guessing");
     });
 
     it("limits sign-in attempts and the OAuth token endpoint per address", async () => {
@@ -197,6 +201,15 @@ describe("exposure", { skip: stack ? false : skipReason }, async () => {
       const ok = await get(new URL(lore).host);
       assert.equal(ok.status, 200);
       assert.ok(!ok.body.includes("evil.example"));
+    });
+  });
+
+  describe("the session cookie (N7)", () => {
+    it("over https only the __Host- cookie counts: one a sibling subdomain planted is ignored", async () => {
+      const plain = { cookie: `lore_session=${cookie}` };
+      assert.equal((await raw("/me", { headers: plain })).status, 200, "over http the plain cookie is the one");
+      assert.equal((await raw("/me", { headers: { ...plain, "x-forwarded-proto": "https" } })).status, 401, "behind https it is not read");
+      assert.equal((await raw("/me", { headers: { cookie: `__Host-lore_session=${cookie}`, "x-forwarded-proto": "https" } })).status, 200);
     });
   });
 

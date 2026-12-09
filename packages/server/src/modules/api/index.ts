@@ -4,4 +4,4 @@ export type { TransportCode } from "./errors";
 export { zodDto } from "./zod-dto";
 export { buildOpenApiDocument } from "./openapi-document";
 export { Public, IS_PUBLIC, AppAllowed, IS_APP_ALLOWED } from "./public.decorator";
-export { RateLimiter, tooMany } from "./rate-limiter";
+export { RateLimiter, tooMany, ipBucket } from "./rate-limiter";

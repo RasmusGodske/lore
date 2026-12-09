@@ -40,7 +40,7 @@ describe("gateways", async () => {
   after(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
   const token = (claims: Record<string, unknown>, key = good, opts: { iss?: string; aud?: string; exp?: string | number; kid?: string } = {}) =>
-    new SignJWT({ email_verified: true, ...claims }).setProtectedHeader({ alg: "RS256", kid: opts.kid ?? "k1" }).setIssuer(opts.iss ?? issuer).setAudience(opts.aud ?? "lore-api")
+    new SignJWT({ email_verified: true, sub: "subject-1", ...claims }).setProtectedHeader({ alg: "RS256", kid: opts.kid ?? "k1" }).setIssuer(opts.iss ?? issuer).setAudience(opts.aud ?? "lore-api")
       .setIssuedAt().setExpirationTime(opts.exp ?? "5m").sign(key);
 
   it("accepts a token with the right signature, issuer and audience, and reads the email", async () => {
@@ -79,7 +79,7 @@ describe("gateways", async () => {
 
   it("(11) does not take an address on trust: email_verified must be true, absent counts as not verified unless the gateway is told to trust it", async () => {
     const g = gateways.list()[0];
-    const plain = (claims: Record<string, unknown>) => new SignJWT(claims).setProtectedHeader({ alg: "RS256", kid: "k1" }).setIssuer(issuer).setAudience("lore-api").setIssuedAt().setExpirationTime("5m").sign(good);
+    const plain = (claims: Record<string, unknown>) => new SignJWT({ sub: "subject-1", ...claims }).setProtectedHeader({ alg: "RS256", kid: "k1" }).setIssuer(issuer).setAudience("lore-api").setIssuedAt().setExpirationTime("5m").sign(good);
     assert.equal((await gateways.verify(await plain({ email: "a@example.com" }))).ok, false, "not stated: not verified");
     assert.equal((await gateways.verify(await plain({ email: "a@example.com", email_verified: false }))).ok, false);
     assert.equal((await gateways.verify(await plain({ email: "a@example.com", email_verified: true }))).ok, true);
@@ -91,7 +91,7 @@ describe("gateways", async () => {
 
   it("(15) tries every gateway that shares an issuer: a second one with another audience works", async () => {
     const second = gateways.create({ name: "Second gateway", issuer, audience: "other-audience" });
-    const t = await new SignJWT({ email: "x@example.com", email_verified: true }).setProtectedHeader({ alg: "RS256", kid: "k1" }).setIssuer(issuer).setAudience("other-audience").setIssuedAt().setExpirationTime("5m").sign(good);
+    const t = await new SignJWT({ email: "x@example.com", email_verified: true, sub: "subject-1" }).setProtectedHeader({ alg: "RS256", kid: "k1" }).setIssuer(issuer).setAudience("other-audience").setIssuedAt().setExpirationTime("5m").sign(good);
     const v = await gateways.verify(t);
     assert.equal(v.ok && v.gateway.name, "Second gateway");
     gateways.remove(second.id);

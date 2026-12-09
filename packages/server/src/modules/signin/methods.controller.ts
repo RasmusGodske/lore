@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Req, Res, UseGuards 
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { ZodResponse } from "nestjs-zod";
 import type { Request, Response } from "express";
-import { AdminGuard } from "../auth";
+import { AdminGuard, UsersService } from "../auth";
 import { ActivityService } from "../activity";
 import { badRequest } from "../api";
 import { Method, MethodsService } from "./methods.service";
@@ -15,7 +15,7 @@ import { CheckMethodDto, CheckResultDto, CreateMethodDto, MethodDto, UpdateMetho
 @UseGuards(AdminGuard)
 @Controller("admin/signin-methods")
 export class MethodsController {
-  constructor(private readonly methods: MethodsService, private readonly signin: SigninService, private readonly activity: ActivityService) {}
+  constructor(private readonly methods: MethodsService, private readonly signin: SigninService, private readonly activity: ActivityService, private readonly users: UsersService) {}
 
   private dto(m: Method, base: string): MethodDto {
     return {
@@ -47,7 +47,7 @@ export class MethodsController {
 
   @Post("identities/:userId/reset")
   @ApiOperation({ summary: "Forget the provider ids remembered for a person, so their next sign-in is trusted afresh (use when they really moved to another account at the provider)" })
-  resetIdentity(@Param("userId") userId: string) { this.methods.forgetIdentities(userId); return { reset: userId }; }
+  resetIdentity(@Param("userId") userId: string) { this.users.forgetIdentities(userId); return { reset: userId }; }
 
   @Post("check")
   @ApiOperation({ summary: "Read a provider's discovery document: does it answer, and are its sign-in and key addresses there" })

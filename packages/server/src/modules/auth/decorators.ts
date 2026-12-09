@@ -12,6 +12,7 @@ export const CurrentPrincipal = createParamDecorator((_data: unknown, ctx: Execu
  */
 /** The session cookie's name: with the `__Host-` prefix (which the browser holds to Secure, Path=/ and no Domain) whenever the server is reached over https. */
 export const sessionCookieName = (secure: boolean) => (secure ? "__Host-lore_session" : "lore_session");
-export const readSessionCookie = (header: string | undefined) => /(?:^|;\s*)(?:__Host-)?lore_session=([^;]+)/.exec(header ?? "")?.[1];
+/** Over https only the `__Host-` cookie counts: a sibling subdomain can set a plain one, but never one with that prefix. */
+export const readSessionCookie = (header: string | undefined, secure = false) => new RegExp(`(?:^|;\\s*)${secure ? "__Host-lore_session" : "lore_session"}=([^;]+)`).exec(header ?? "")?.[1];
 
 export const clientIp = (req: { ip?: string }): string => req.ip ?? "";

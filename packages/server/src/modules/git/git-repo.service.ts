@@ -22,7 +22,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
 export type LandingResult =
   | { kind: "none" }
   | { kind: "landed"; sha: string }
-  | { kind: "unmerged"; sha: string; branch: string };
+  | { kind: "unmerged"; sha: string; branch: string; reason?: string };
 
 export interface LandingRequest {
   slug: string;
@@ -170,6 +170,15 @@ export class GitRepoService {
         const commit = await need(["commit-tree", newTree, "-p", req.baseCommit, "-m", req.message]);
 
         const main = await this.refSha(slug, "refs/heads/main");
+        const keep = async (reason: string) => {
+          const branch = `unmerged/${req.sessionId}`;
+          await need(["update-ref", `refs/heads/${branch}`, commit]);
+          return { kind: "unmerged", sha: commit, branch, reason } as const;
+        };
+        // Files that still hold conflict markers main does not already hold are not landed: the work waits on its side branch, flagged.
+        const marked = await this.newConflictMarkers(slug, newTree, main);
+        if (marked.length) return keep(`its files still contain conflict markers (<<<<<<<): ${marked.slice(0, 5).join(", ")}${marked.length > 5 ? ", ..." : ""}`);
+        try {
         if (!main || main === req.baseCommit) {
           await need(["update-ref", "refs/heads/main", commit, ...(main ? [main] : [])]);
           await this.afterLanding(slug);
@@ -182,9 +191,12 @@ export class GitRepoService {
           await this.afterLanding(slug);
           return { kind: "landed", sha: mergeCommit } as const;
         }
-        const branch = `unmerged/${req.sessionId}`;
-        await need(["update-ref", `refs/heads/${branch}`, commit]);
-        return { kind: "unmerged", sha: commit, branch } as const;
+        return await keep("it conflicts with changes made since it started");
+        } catch (e) {
+          // Landing failed after the commit was made: the work is safe in the repository on its side branch, flagged, never dropped.
+          this.log.error(`landing ${req.sessionId} failed, keeping it on its side branch: ${e instanceof Error ? e.message : String(e)}`);
+          return await keep(`landing failed (${e instanceof Error ? e.message.slice(0, 200) : String(e)})`);
+        }
       } finally {
         fs.rmSync(path.dirname(index), { recursive: true, force: true });
       }
@@ -258,6 +270,27 @@ export class GitRepoService {
     return r.code === 0 ? r.stdout : null;
   }
 
+  /** Paths in `tree` with more conflict-marker lines than the same path has on main (a document about merging may legitimately hold some). */
+  private async newConflictMarkers(slug: string, tree: string, main: string | null): Promise<string[]> {
+    // A conflict block is all three marker lines, in order, at the start of lines; a lone "<<<<<<<" in prose is not one.
+    const block = /^<<<<<<< .*\n(?:[\s\S]*?\n)?=======\n(?:[\s\S]*?\n)?>>>>>>> /gm;
+    const count = async (rev: string) => {
+      const r = await this.gitDir(slug, ["grep", "-l", "-I", "-e", "^<<<<<<< ", rev]);
+      const out = new Map<string, number>();
+      for (const line of r.stdout.split("\n").filter(Boolean)) {
+        const file = line.slice(line.indexOf(":") + 1);
+        const blob = await this.gitDir(slug, ["cat-file", "blob", `${rev}:${file}`]);
+        const n = (blob.stdout.match(block) ?? []).length;
+        if (n) out.set(file, n);
+      }
+      return out;
+    };
+    const now = await count(tree);
+    if (!now.size) return [];
+    const before = main ? await count(main) : new Map<string, number>();
+    return [...now].filter(([file, n]) => n > (before.get(file) ?? 0)).map(([file]) => file);
+  }
+
   /** The sandbox chooses what is in its workspace: refuse a commit past the limit rather than fill the disk with a huge file. */
   private assertSize(dir: string) {
     const limit = this.config.env.LORE_MAX_COMMIT_MB * 1024 * 1024;
@@ -286,7 +319,8 @@ export class GitRepoService {
       if (mode === "120000") {
         const target = (await g(["cat-file", "blob", sha])).stdout;
         const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
-        drop = path.posix.isAbsolute(target) || target.includes("\0") || resolved.startsWith("..");
+        // No link may name a place by climbing (a chain of links that each look harmless can end outside the tree): a link to a sibling file needs neither.
+        drop = path.posix.isAbsolute(target) || target.includes("\0") || target.split("/").includes("..") || resolved.startsWith("..");
       }
       if (drop) await need(["update-index", "--force-remove", "--", file]);
     }
