@@ -59,9 +59,9 @@ describe("auth", { skip: stack ? false : skipReason }, () => {
   });
 
   it("validates bodies with a 400 and code 104 that names the field", async () => {
-    const r = await admin.call("POST", "/admin/users", { name: "Not Valid Name" });
+    const r = await admin.call("POST", "/admin/users", { email: "Not Valid Name" });
     assert.equal(r.status, 400);
     assert.equal(r.json.error.code, 104);
-    assert.match(r.json.error.message, /name/);
+    assert.match(r.json.error.message, /email/);
   });
 });

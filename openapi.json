@@ -1,6 +1,74 @@
 {
   "openapi": "3.1.0",
   "paths": {
+    "/admin/settings": {
+      "get": {
+        "operationId": "SettingsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SettingDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every setting with its effective value, where it comes from, and whether an environment variable locks it. Secrets are never returned",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "SettingsController_save",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SettingDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save settings. A key set by an environment variable is refused; a secret is replaced, never read back",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/admin/users": {
       "get": {
         "operationId": "UsersController_list",
@@ -44,7 +112,7 @@
         },
         "responses": {
           "201": {
-            "description": "Create a user (admin only)",
+            "description": "Add a person by email (admin only). They can sign in once they are on the list; there is no automatic account creation",
             "content": {
               "application/json": {
                 "schema": {
@@ -59,6 +127,82 @@
             "bearer": []
           }
         ],
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/admin/users/machines": {
+      "post": {
+        "operationId": "UsersController_createMachine",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMachineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a machine account with its first token (admin only). The token is shown once; lore keeps only a hash",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/admin/users/{id}": {
+      "patch": {
+        "operationId": "UsersController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Make or unmake an administrator, disable or enable, add an email (admin only). The last administrator cannot be removed",
         "tags": [
           "users"
         ]
@@ -248,6 +392,710 @@
         ]
       }
     },
+    "/knowledge-bases": {
+      "get": {
+        "operationId": "KnowledgeBasesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KnowledgeBaseDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The knowledge bases the caller can reach, with their grant. An administrator also sees the others, with a null grant",
+        "tags": [
+          "knowledge-bases"
+        ]
+      },
+      "post": {
+        "operationId": "KnowledgeBasesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKnowledgeBaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBaseDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a knowledge base (admin). The creator gets Read & write",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/knowledge-bases/{slug}": {
+      "get": {
+        "operationId": "KnowledgeBasesController_show",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBaseDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "knowledge-bases"
+        ]
+      },
+      "patch": {
+        "operationId": "KnowledgeBasesController_update",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateKnowledgeBaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBaseDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "knowledge-bases"
+        ]
+      },
+      "delete": {
+        "operationId": "KnowledgeBasesController_remove",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirm",
+            "required": true,
+            "in": "query",
+            "description": "The slug, typed exactly; only an archived knowledge base can be deleted",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an archived knowledge base for good, by typing its slug in ?confirm=. Backups already taken are not touched",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/knowledge-bases/{slug}/archive": {
+      "post": {
+        "operationId": "KnowledgeBasesController_archive",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBaseDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/knowledge-bases/{slug}/unarchive": {
+      "post": {
+        "operationId": "KnowledgeBasesController_unarchive",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBaseDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/knowledge-bases/{slug}/grants": {
+      "get": {
+        "operationId": "KnowledgeBasesController_grants",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GrantDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/knowledge-bases/{slug}/grants/{userId}": {
+      "put": {
+        "operationId": "KnowledgeBasesController_setGrant",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetGrantDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Give a person Read or Read & write on a knowledge base (admin)",
+        "tags": [
+          "knowledge-bases"
+        ]
+      },
+      "delete": {
+        "operationId": "KnowledgeBasesController_removeGrant",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove a person's access to a knowledge base (admin)",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/auth/methods": {
+      "get": {
+        "operationId": "SigninController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicMethodDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "The sign-in methods that are turned on, for the sign-in page",
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
+    "/auth/start/{id}": {
+      "get": {
+        "operationId": "SigninController_start",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Send the browser to the provider. With setup=1 and email=, this is the first administrator's sign-in",
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
+    "/auth/callback": {
+      "get": {
+        "operationId": "SigninController_callback",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Where the provider sends the browser back; signs the person in, or says why not",
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "SigninController_logout",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Sign out of this browser",
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
+    "/setup/status": {
+      "get": {
+        "operationId": "SigninController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatusDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Whether first-start setup is still open, and which methods can be used for it",
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
+    "/setup/code": {
+      "post": {
+        "operationId": "SigninController_code",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Enter the one-time setup code from the server's log",
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
+    "/admin/signin-methods": {
+      "get": {
+        "operationId": "MethodsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MethodDto_Output"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every sign-in method with whether it works: its last successful sign-in. Secrets are never returned",
+        "tags": [
+          "signing-in"
+        ]
+      },
+      "post": {
+        "operationId": "MethodsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMethodDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a sign-in method; saved on this server, off until turned on",
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
+    "/admin/signin-methods/{id}": {
+      "patch": {
+        "operationId": "MethodsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMethodDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "signing-in"
+        ]
+      },
+      "delete": {
+        "operationId": "MethodsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
+    "/admin/signin-methods/check": {
+      "post": {
+        "operationId": "MethodsController_check",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckMethodDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResultDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a provider's discovery document: does it answer, and are its sign-in and key addresses there",
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
+    "/admin/signin-methods/{id}/test": {
+      "get": {
+        "operationId": "MethodsController_test",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open a test sign-in with this method in the browser; nothing is saved and the person need not be on the list",
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
     "/sessions": {
       "post": {
         "operationId": "SessionsController_create",
@@ -279,7 +1127,7 @@
             "bearer": []
           }
         ],
-        "summary": "Create a session: a fresh sandbox with its own checkout and branch",
+        "summary": "Create a session in a knowledge base: a fresh sandbox with its own checkout. Needs at least Read access",
         "tags": [
           "sessions"
         ]
@@ -327,7 +1175,7 @@
             "bearer": []
           }
         ],
-        "summary": "List sessions. Active ones by default; every user's sessions are visible",
+        "summary": "List your sessions, active ones by default. An administrator sees everyone's",
         "tags": [
           "sessions"
         ]
@@ -397,7 +1245,7 @@
             "bearer": []
           }
         ],
-        "summary": "Close a session: remove its sandbox and workspace. Unpushed work is discarded",
+        "summary": "Close a session: remove its sandbox, commit what it changed as its person and land it on main (or keep it on a side branch if it conflicts)",
         "tags": [
           "sessions"
         ]
@@ -634,6 +1482,83 @@
       }
     },
     "schemas": {
+      "SettingDto_Output": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "value": {
+            "description": "The effective value; null for a secret"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "env",
+              "database",
+              "default",
+              "unset"
+            ]
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "Set by an environment variable, which wins; cannot be changed here"
+          },
+          "env_name": {
+            "type": "string"
+          },
+          "secret_set": {
+            "type": "boolean"
+          },
+          "needs_reentry": {
+            "type": "boolean",
+            "description": "A saved secret this server's key cannot open"
+          },
+          "updated_at": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "key",
+          "section",
+          "type",
+          "description",
+          "value",
+          "source",
+          "locked",
+          "env_name",
+          "secret_set",
+          "needs_reentry",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "SaveSettingsDto": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "key -> new value; null removes a saved value"
+          }
+        },
+        "required": [
+          "values"
+        ]
+      },
       "UserDto_Output": {
         "type": "object",
         "properties": {
@@ -643,8 +1568,27 @@
           "name": {
             "type": "string"
           },
+          "email": {
+            "type": "string",
+            "description": "A person's address; null for a machine account, or for a person migrated from an older version who still needs one",
+            "nullable": true
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "person",
+              "machine"
+            ]
+          },
           "admin": {
             "type": "boolean"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "needs_email": {
+            "type": "boolean",
+            "description": "A person without an address cannot sign in until an administrator adds one"
           },
           "created_at": {
             "type": "string"
@@ -653,7 +1597,11 @@
         "required": [
           "id",
           "name",
+          "email",
+          "kind",
           "admin",
+          "disabled",
+          "needs_email",
           "created_at"
         ],
         "additionalProperties": false
@@ -661,11 +1609,11 @@
       "CreateUserDto": {
         "type": "object",
         "properties": {
-          "name": {
+          "email": {
             "type": "string",
-            "minLength": 1,
+            "minLength": 3,
             "maxLength": 128,
-            "description": "Lowercase letters, digits, '.', '_', '-', '@' or '+'"
+            "description": "The person's email address. They can sign in once they are on the list"
           },
           "admin": {
             "default": false,
@@ -673,8 +1621,45 @@
           }
         },
         "required": [
+          "email"
+        ]
+      },
+      "CreateMachineDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Lowercase letters, digits, '.', '_', '-' or '+', e.g. report-bot"
+          },
+          "label": {
+            "default": "token",
+            "description": "What the first token is called",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
           "name"
         ]
+      },
+      "UpdateUserDto": {
+        "type": "object",
+        "properties": {
+          "admin": {
+            "type": "boolean"
+          },
+          "disabled": {
+            "description": "Disabling stops the person everywhere at once, apps included; their email stays in history",
+            "type": "boolean"
+          },
+          "email": {
+            "description": "Add or change a person's address",
+            "type": "string"
+          }
+        }
       },
       "CreateTokenDto": {
         "type": "object",
@@ -734,6 +1719,17 @@
           "user_id": {
             "type": "string"
           },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "person",
+              "machine"
+            ]
+          },
           "admin": {
             "type": "boolean"
           },
@@ -745,6 +1741,8 @@
         "required": [
           "user",
           "user_id",
+          "email",
+          "kind",
           "admin",
           "token"
         ],
@@ -792,19 +1790,432 @@
         ],
         "additionalProperties": false
       },
+      "KnowledgeBaseDto_Output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "description": "Markdown"
+          },
+          "grant": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "write"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the caller may do here; null for an admin without a grant"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "description",
+          "grant",
+          "archived",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "CreateKnowledgeBaseDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "slug": {
+            "description": "Made from the name when omitted; fixed after creation",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+          },
+          "description": {
+            "default": "",
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "UpdateKnowledgeBaseDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        }
+      },
+      "GrantDto_Output": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          }
+        },
+        "required": [
+          "user_id",
+          "user",
+          "level"
+        ],
+        "additionalProperties": false
+      },
+      "SetGrantDto": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          }
+        },
+        "required": [
+          "level"
+        ]
+      },
+      "PublicMethodDto_Output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "google",
+              "authentik",
+              "entra",
+              "oidc"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "SetupStatusDto_Output": {
+        "type": "object",
+        "properties": {
+          "needed": {
+            "type": "boolean"
+          },
+          "code_verified": {
+            "type": "boolean"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "google",
+                    "authentik",
+                    "entra",
+                    "oidc"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Methods set in the environment; only these can be used to set up"
+          }
+        },
+        "required": [
+          "needed",
+          "code_verified",
+          "methods"
+        ],
+        "additionalProperties": false
+      },
+      "SetupCodeDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "MethodDto_Output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "google",
+              "authentik",
+              "entra",
+              "oidc"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "internal_address": {
+            "type": "string",
+            "nullable": true
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "from_env": {
+            "type": "boolean",
+            "description": "Set in the environment: usable here, not editable"
+          },
+          "client_secret_set": {
+            "type": "boolean"
+          },
+          "needs_reentry": {
+            "type": "boolean",
+            "description": "The saved client secret cannot be opened with this server's key"
+          },
+          "last_success_at": {
+            "type": "string",
+            "description": "The last successful sign-in with this method; null shows as 'No sign-in yet'",
+            "nullable": true
+          },
+          "redirect_uri": {
+            "type": "string",
+            "description": "Paste this into the provider as the redirect address"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "issuer",
+          "client_id",
+          "internal_address",
+          "enabled",
+          "from_env",
+          "client_secret_set",
+          "needs_reentry",
+          "last_success_at",
+          "redirect_uri"
+        ],
+        "additionalProperties": false
+      },
+      "CreateMethodDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "google",
+              "authentik",
+              "entra",
+              "oidc"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Shown on the button: \"Continue with <name>\""
+          },
+          "issuer": {
+            "description": "The provider's issuer address; for Google it is filled in",
+            "type": "string",
+            "format": "uri"
+          },
+          "client_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "client_secret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "internal_address": {
+            "description": "Where this server reaches the provider, if that differs from the issuer address",
+            "type": "string",
+            "format": "uri"
+          },
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "client_id",
+          "client_secret"
+        ]
+      },
+      "UpdateMethodDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "issuer": {
+            "type": "string",
+            "format": "uri"
+          },
+          "client_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "client_secret": {
+            "description": "Replaces the saved secret; the old one is never shown",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "internal_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CheckMethodDto": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "format": "uri"
+          },
+          "internal_address": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "issuer"
+        ]
+      },
+      "CheckResultDto_Output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "additionalProperties": false
+      },
       "CreateSessionDto": {
         "type": "object",
         "properties": {
+          "knowledge_base": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The slug of the knowledge base to work in (see GET /knowledge-bases)"
+          },
           "purpose": {
-            "description": "What this session is for, one line",
+            "description": "What this session is for, one line; it becomes the commit message",
             "type": "string",
             "maxLength": 500
           },
           "read_only": {
-            "description": "Refuse every push from this session; it may read but not write",
+            "description": "Never commit, even if the grant allows writing",
             "type": "boolean"
+          },
+          "branch": {
+            "description": "A side branch to fix: the workspace starts from it instead of main",
+            "type": "string",
+            "pattern": "^unmerged\\/[a-z0-9]+$"
           }
-        }
+        },
+        "required": [
+          "knowledge_base"
+        ]
       },
       "SessionDto_Output": {
         "type": "object",
@@ -821,6 +2232,40 @@
               "expired",
               "failed"
             ]
+          },
+          "knowledge_base": {
+            "type": "string",
+            "description": "Slug of the knowledge base; null for a session from before knowledge bases",
+            "nullable": true
+          },
+          "grant": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "description": "What this session may do: a read-only session never commits"
+          },
+          "changes": {
+            "type": "string",
+            "enum": [
+              "open",
+              "committed",
+              "none",
+              "unmerged",
+              "fixed",
+              "failed"
+            ],
+            "description": "open while the session runs; then committed, none (nothing changed), unmerged (kept on a side branch) or fixed"
+          },
+          "unmerged_branch": {
+            "type": "string",
+            "description": "The side branch holding a commit that could not be merged; open a session on it to fix it",
+            "nullable": true
+          },
+          "commit": {
+            "type": "string",
+            "nullable": true
           },
           "branch": {
             "type": "string"
@@ -864,6 +2309,11 @@
         "required": [
           "id",
           "state",
+          "knowledge_base",
+          "grant",
+          "changes",
+          "unmerged_branch",
+          "commit",
           "branch",
           "user",
           "user_id",
@@ -955,6 +2405,8 @@
               "create",
               "exec",
               "push",
+              "commit",
+              "unmerged",
               "close",
               "reap",
               "fail"

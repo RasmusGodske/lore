@@ -269,3 +269,49 @@ administrator, in the web UI or at `GET`/`PUT /admin/settings`.
   somewhere else. A restore without it comes up with the saved secrets marked `needs_reentry`;
   the server runs, and an administrator enters them again.
 - Saving is all or nothing; values are validated.
+
+## Signing in
+
+People sign in with a browser through **OpenID Connect**; machine accounts use tokens and never see
+this. Nothing is created by signing in: **only people an administrator added** (an email address
+on the People list) can sign in, whatever the provider says about them. The attempt of anyone
+else, a disabled person, or an address outside the allowed email domains is refused and recorded
+(address, method, client IP, reason); the person sees only that their address has not been added.
+
+- **Methods.** Google, Authentik, Microsoft Entra ID, or any other OpenID Connect provider, each
+  with an issuer address, a client id and a client secret (sealed at rest, never shown again).
+  Methods are saved by an administrator (`/admin/signin-methods`, off until turned on) or set in
+  the environment as `LORE_SIGNIN_METHODS`, a JSON array of `{id, kind, name, issuer, client_id,
+  client_secret, internal_address?}`; those are on, shown locked, and cannot be edited. An
+  `internal_address` is where *this server* reaches the provider when that differs from the issuer
+  address people use (private networks, development).
+- **The flow.** `GET /auth/start/<method>` sends the browser to the provider (authorization code
+  with PKCE S256, a state and a nonce); `GET /auth/callback` receives it. The state is single-use
+  and expires in ten minutes. The ID token's signature (from the provider's published keys),
+  issuer, audience, expiry and nonce are verified; the address must be present and not marked
+  unverified. The redirect address is `<public address>/auth/callback`, where the public address is
+  the `server.public_url` setting, or else what the request says.
+- **The result** is a browser session: an opaque cookie `lore_session` (HttpOnly, SameSite=Lax,
+  Secure over https), stored only as a hash, valid a week. Every request with it is checked
+  against the person's current state, so disabling someone ends it at once. A request made with a
+  cookie that changes something must carry `X-Lore-Csrf: 1`, which a page on another site cannot
+  send. After signing in the browser goes back to a path on this server it asked for, never
+  elsewhere.
+- **Test and wizard.** `POST /admin/signin-methods/check` reads a provider's discovery document;
+  `GET /admin/signin-methods/<id>/test` runs a sign-in that saves nothing and does not need the
+  person to be on the list. Each method reports its last successful sign-in.
+- **First start.** While the server has no administrator it prints `Setup code: XXXX-XXXX` to its
+  log (a new code every boot until used). `POST /setup/code` takes it (constant-time comparison;
+  five wrong tries lock it for a minute) and `GET /auth/start/<method>?setup=1&email=...` signs the
+  first administrator in with one of the methods set in the environment. Setup finishes only when
+  the provider confirms the very address typed; otherwise nothing is saved. Afterwards the code
+  and the setup routes are gone (404). The break-glass for an installation that lost its last
+  administrator is `lore-admin user create <email> --admin` (or `user admin <email>`) inside the
+  server's container, followed by signing in.
+- **People.** `/admin/users`: add a person by email (`POST`), make or unmake an administrator,
+  disable or enable, add or change an email (`PATCH`; the last administrator cannot be removed or
+  disabled). A person migrated from an older version without an email address is kept and shown as
+  needing one. Machine accounts: `POST /admin/users/machines` creates one and its first token,
+  shown once and stored as a hash; an administrator can mint more for it. **People get no tokens**:
+  `POST /tokens` and `POST /admin/users/<id>/tokens` refuse a person (tokens already issued by an
+  older version keep working).

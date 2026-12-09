@@ -14,6 +14,7 @@ import { TransportError } from "../api";
 import { AuthService } from "./auth.service";
 import { TokensService } from "./tokens.service";
 import { UsersService } from "./users.service";
+import { WebSessionsService } from "./web-sessions.service";
 import { parseTrustedProxies } from "./trusted-proxies";
 
 const PROXY = "10.0.0.7";
@@ -27,7 +28,7 @@ function build(env: Record<string, string>) {
     const db = new DatabaseService(config);
     const users = new UsersService(db);
     const tokens = new TokensService(db);
-    return { db, users, tokens, auth: new AuthService(tokens, users, config) };
+    return { db, users, tokens, auth: new AuthService(tokens, users, new WebSessionsService(db), config) };
   } finally {
     process.env = saved;
   }

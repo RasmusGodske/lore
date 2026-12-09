@@ -29,11 +29,19 @@ export interface SettingView {
  */
 @Injectable()
 export class SettingsService {
-  private readonly box: SecretBox;
+  private sealed?: SecretBox;
 
-  constructor(private readonly db: DatabaseService, config: ConfigService) {
-    this.box = new SecretBox(config.dataDir, process.env.LORE_SECRET_KEY || undefined);
+  constructor(private readonly db: DatabaseService, private readonly config: ConfigService) {}
+
+  /** Opened on first use, so building the API description (which needs no secrets) touches no key file. */
+  private get box(): SecretBox {
+    return (this.sealed ??= new SecretBox(this.config.dataDir, process.env.LORE_SECRET_KEY || undefined));
   }
+
+  /** For other modules' own secrets (a sign-in method's client secret): sealed with this server's key. */
+  seal(plain: string): string { return this.box.seal(plain); }
+  /** The plain text, or null when this server's key cannot open it. */
+  open(sealed: string): string | null { return this.box.open(sealed); }
 
   private def(key: string): SettingDef {
     const d = byKey.get(key);

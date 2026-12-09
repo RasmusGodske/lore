@@ -38,6 +38,37 @@ CREATE TABLE IF NOT EXISTS sessions (
   closed_at TEXT,
   close_reason TEXT
 );
+CREATE TABLE IF NOT EXISTS web_sessions (
+  id_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  method_id TEXT,
+  ip TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_methods (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  issuer TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  client_secret TEXT NOT NULL,
+  internal_address TEXT,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  last_success_at TEXT
+);
+CREATE TABLE IF NOT EXISTS activity_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  user_id TEXT,
+  email TEXT,
+  method TEXT,
+  ip TEXT,
+  ok INTEGER NOT NULL DEFAULT 1,
+  detail TEXT
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
@@ -82,6 +113,9 @@ CREATE TABLE IF NOT EXISTS audit_events (
 
 export const INDEXES = `
 CREATE INDEX IF NOT EXISTS sessions_state ON sessions(state);
+CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(lower(email)) WHERE email IS NOT NULL;
+CREATE INDEX IF NOT EXISTS activity_ts ON activity_events(ts);
+CREATE INDEX IF NOT EXISTS activity_kind ON activity_events(kind, ts);
 CREATE INDEX IF NOT EXISTS grants_kb ON grants(kb_id);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id, created_at);
 CREATE INDEX IF NOT EXISTS audit_session ON audit_events(session_id, id);

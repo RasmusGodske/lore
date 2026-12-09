@@ -5,7 +5,7 @@ import { TokensService, TokenRow } from "./tokens.service";
 import { CurrentPrincipal } from "./decorators";
 import type { Principal } from "./auth.service";
 import { CreateTokenDto, CreatedTokenDto, MeDto, RevokedDto, TokenDto } from "./dto";
-import { forbidden } from "../api";
+import { badRequest, forbidden } from "../api";
 
 const toTokenDto = (t: TokenRow): TokenDto => ({ id: t.id, label: t.label, created_at: t.created_at, last_used_at: t.last_used_at, revoked_at: t.revoked_at });
 
@@ -18,7 +18,7 @@ export class TokensController {
   @Get("me")
   @ZodResponse({ status: 200, type: MeDto, description: "Who the bearer token belongs to" })
   me(@CurrentPrincipal() p: Principal): MeDto {
-    return { user: p.user.name, user_id: p.user.id, admin: p.user.is_admin === 1, token: p.token.label };
+    return { user: p.user.name, user_id: p.user.id, email: p.user.email, kind: p.user.kind, admin: p.user.is_admin === 1, token: p.token.label };
   }
 
   @Get("tokens")
@@ -28,6 +28,7 @@ export class TokensController {
   @Post("tokens")
   @ZodResponse({ status: 201, type: CreatedTokenDto, description: "Mint a token for the caller" })
   create(@CurrentPrincipal() p: Principal, @Body() body: CreateTokenDto): CreatedTokenDto {
+    if (p.user.kind === "person") throw badRequest("people connect their apps by signing in; tokens are for machine accounts");
     const { token, row } = this.tokens.create(p.user.id, body.label);
     return { ...toTokenDto(row), token };
   }

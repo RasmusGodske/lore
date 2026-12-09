@@ -35,11 +35,19 @@ export class TokensService {
    * It has no plaintext: its hash column holds a marker no secret can hash to. Revoking it
    * refuses that user through the proxy.
    */
-  proxyCredential(userId: string): TokenRow {
-    const marker = `proxy:${userId}`;
+  proxyCredential(userId: string): TokenRow { return this.credential(userId, TokensService.PROXY_LABEL); }
+
+  /**
+   * The credential a user acts through when it is not a bearer token: "proxy" (a trusted proxy
+   * names them), "web" (a browser session), or an app's name (a connected MCP client). One per
+   * user and label, no plaintext. It exists so sessions and the activity log can say how someone
+   * connected; revoking it stops that way in.
+   */
+  credential(userId: string, label: string): TokenRow {
+    const marker = `${label}:${userId}`;
     const existing = this.db.conn.prepare("SELECT * FROM tokens WHERE token_hash = ?").get(marker) as unknown as TokenRow | undefined;
     if (existing) return existing;
-    const row: TokenRow = { id: shortId(8), user_id: userId, label: TokensService.PROXY_LABEL, token_hash: marker, created_at: now(), last_used_at: null, revoked_at: null };
+    const row: TokenRow = { id: shortId(8), user_id: userId, label, token_hash: marker, created_at: now(), last_used_at: null, revoked_at: null };
     this.db.conn.prepare("INSERT INTO tokens (id, user_id, label, token_hash, created_at) VALUES (?, ?, ?, ?, ?)")
       .run(row.id, row.user_id, row.label, row.token_hash, row.created_at);
     return row;

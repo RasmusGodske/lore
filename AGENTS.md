@@ -20,6 +20,8 @@ deploy/               VM deployment: cloud-init, create-server.sh (Hetzner API),
 data/                 runtime state (gitignored): kb/<slug>.git (bare, one per knowledge base), checkouts/<slug> (read-only checkout of main), lore.db, sessions/
 ```
 
+`dev/up.sh` starts the stand-ins (two OpenID Connect providers, an S3 server with and without object lock, a gateway proxy); `dev/lore-up.sh` starts the stack with the providers turned on as sign-in methods. Tests that need them skip without them.
+
 lore does not dictate what a knowledge repository contains. The seed is an empty OKF bundle
 root; a team's writing conventions live in their own repository under whatever name they choose.
 How lore itself works is explained once, in `packages/server/src/modules/guide/guide.ts`, and

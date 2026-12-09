@@ -68,17 +68,21 @@ export async function freshKb(stack: Stack, description = "a test knowledge base
   return slug;
 }
 
-/** A throwaway user with its own token and, optionally, a grant on knowledge bases, so tests never share identities. */
-export async function freshUser(stack: Stack, opts: { admin?: boolean; grants?: Record<string, "read" | "write">; email?: boolean } = {}): Promise<{ api: Api; name: string; userId: string }> {
+/**
+ * A throwaway machine account with its own token, so tests never share identities. (People have no
+ * tokens: they sign in. A machine account is the same user to everything that checks access.)
+ * Its commits carry `<name>@lore.invalid`.
+ */
+export async function freshUser(stack: Stack, opts: { admin?: boolean; grants?: Record<string, "read" | "write"> } = {}): Promise<{ api: Api; name: string; email: string; userId: string }> {
   const admin = new Api(stack.url, stack.adminToken);
-  const name = opts.email === false ? `t-${randomBytes(3).toString("hex")}` : `t-${randomBytes(3).toString("hex")}@example.com`;
-  const user = await admin.call("POST", "/admin/users", { name, admin: !!opts.admin });
-  if (user.status !== 201) throw new Error(`could not create test user: ${user.text}`);
+  const name = `t-${randomBytes(3).toString("hex")}`;
+  const made = await admin.call("POST", "/admin/users/machines", { name, label: "test" });
+  if (made.status !== 201) throw new Error(`could not create test machine account: ${made.text}`);
+  const userId = made.json.user.id;
+  if (opts.admin) await admin.call("PATCH", `/admin/users/${userId}`, { admin: true });
   for (const [slug, level] of Object.entries(opts.grants ?? {})) {
-    const g = await admin.call("PUT", `/knowledge-bases/${slug}/grants/${user.json.id}`, { level });
+    const g = await admin.call("PUT", `/knowledge-bases/${slug}/grants/${userId}`, { level });
     if (g.status !== 200) throw new Error(`could not grant: ${g.text}`);
   }
-  const token = await admin.call("POST", `/admin/users/${user.json.id}/tokens`, { label: "test" });
-  if (token.status !== 201) throw new Error(`could not mint test token: ${token.text}`);
-  return { api: new Api(stack.url, token.json.token), name, userId: user.json.id };
+  return { api: new Api(stack.url, made.json.token.token), name, email: `${name}@lore.invalid`, userId };
 }

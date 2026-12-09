@@ -16,7 +16,7 @@ describe("sessions", { skip: stack ? false : skipReason }, () => {
   before(async () => {
     kb = await freshKb(stack!);
     const o = await freshUser(stack!, { grants: { [kb]: "write" } });
-    owner = o.api; ownerName = o.name; ownerId = o.userId;
+    owner = o.api; ownerName = o.email; ownerId = o.userId;
     reader = (await freshUser(stack!, { grants: { [kb]: "read" } })).api;
     stranger = (await freshUser(stack!)).api;
     admin = (await freshUser(stack!, { admin: true })).api;
