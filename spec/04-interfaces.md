@@ -423,3 +423,35 @@ hour) and how long to keep backups (default 90 days).
   sessions, commits, backups), person, knowledge base and date; paginated, newest first. Kept for the
   `activity.retention_days` setting (default a year).
 - **People**: `GET /admin/users` and `/admin/users/<id>` carry the person's last successful sign-in and its method.
+
+## Facing the internet
+
+What a deployment that is reachable from anywhere can rely on, each with a test.
+
+- **The client's address** is the connecting peer, or, when that peer is a proxy lore is told to trust (`LORE_TRUST_PROXY`:
+  an address list for Express; `none` for nobody; by default private addresses, a proxy on the same host or network), the address that
+  proxy saw. Never an `X-Forwarded-For` taken from just anyone. It is what the audit trail, the sign-in log and every limit below use.
+- **The public address** comes from `server.public_url` (`LORE_SERVER_PUBLIC_URL`) and nowhere else. Without it only a loopback host
+  is answered (sign-in, OAuth metadata, consent): a request must not decide where people are sent. A public address must be `https`
+  (plain `http` is for localhost only). Over https the session cookie is `__Host-lore_session` (`Secure`, `HttpOnly`, `SameSite=Lax`,
+  `Path=/`), the server sends `Strict-Transport-Security`, and **every** response says `Cache-Control: no-store`.
+- **Rate limits and lock-outs**, per client address, in memory: sign-in start and callback 30 a minute; failed authentication (a wrong
+  machine token, app token, cookie or gateway token) 30 a minute, after which that address is refused even with a right token until it
+  has been quiet a minute; OAuth registration 10 an hour, authorize 60 and token/revoke 60 a minute; the setup code 5 wrong a minute per
+  address and 30 from everywhere together (so one client cannot keep first start from finishing). The answer is `429`.
+  `LORE_RATE_LIMIT_SCALE` multiplies all of them (a test stack sets it up). The maps behind sign-in attempts and consent requests are
+  capped (the oldest goes) so a flood cannot grow memory.
+- **App registration** is open by design (that is how MCP clients connect), so it is contained: apps never approved by anyone are forgotten
+  after a day; the consent screen says the app registered itself on a date, that lore did not verify who it is, and shows the **whole**
+  address the code will be sent to; an administrator can turn registration off (`oauth.registration_enabled`).
+- **An app's token is not the person's.** An app connected as a person acts as them but never as an administrator, and reaches only
+  `/mcp`, the sessions routes, the knowledge base reading routes and `/me`; every other route answers 403 whoever the person is.
+- **CSRF**: every route that changes anything refuses a cookie without `X-Lore-Csrf: 1`; routes that do not use the cookie (the OAuth
+  token, registration and revocation endpoints, the setup code) never hand out a session. Both are checked over every route in the API description.
+- **Nobody reaches anything without access**: with no credentials every route but the public ones answers 401; a person without a grant is
+  told "not found" for every knowledge base route; another person's session does not exist for them (exec and close included).
+- **Email is the identity**, so the provider must say it is verified (absence counts as not verified unless the method or gateway is told
+  to trust that provider), and the provider's own id for the person is remembered at their first sign-in: the same address with another id is
+  refused until an administrator resets it (`POST /admin/signin-methods/identities/<user>/reset`).
+- **A session may not outgrow its disk**: a commit over `LORE_MAX_COMMIT_MB` (default 200) is refused; a nested repository or a symbolic
+  link that is absolute or climbs out of the knowledge base is left out of every commit.

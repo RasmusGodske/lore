@@ -433,3 +433,12 @@ configured (section 11), the proxy's identity header from the proxy's own addres
 runs with the Docker socket mounted, which is root-equivalent on the host; this is the documented trade-off
 in `spec/01-architecture.md`, acceptable because the people who can reach it were added by an administrator
 and nothing they run executes outside a sandbox.
+
+
+## Facing the internet: checklist
+
+- Set `LORE_SERVER_PUBLIC_URL` to your `https://` address before the first sign-in; without it only `localhost` works, and plain `http` is refused elsewhere.
+- Keep lore's port off the internet: only the proxy (Caddy) reaches it. `LORE_TRUST_PROXY` (default: private addresses) says which peers may tell lore a client's address; set it to the proxy's address if lore is reachable by other private peers.
+- Caddy sets `Strict-Transport-Security` (see `Caddyfile.example`); lore sets `Cache-Control: no-store` and, over https, the `__Host-` session cookie.
+- Leave `LORE_RATE_LIMIT_SCALE` unset. If you do not want apps to register themselves (new MCP clients cannot connect then), turn off `oauth.registration_enabled` in Settings.
+- `LORE_MAX_COMMIT_MB` bounds what one session may commit (default 200); put the data directory on a volume with room.

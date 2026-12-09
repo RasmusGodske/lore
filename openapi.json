@@ -1536,6 +1536,35 @@
         ]
       }
     },
+    "/admin/signin-methods/identities/{userId}/reset": {
+      "post": {
+        "operationId": "MethodsController_resetIdentity",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Forget the provider ids remembered for a person, so their next sign-in is trusted afresh (use when they really moved to another account at the provider)",
+        "tags": [
+          "signing-in"
+        ]
+      }
+    },
     "/admin/signin-methods/check": {
       "post": {
         "operationId": "MethodsController_check",
@@ -3139,6 +3168,9 @@
           },
           "created_at": {
             "type": "string"
+          },
+          "trust_unverified_email": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3149,7 +3181,8 @@
           "email_claim",
           "internal_address",
           "enabled",
-          "created_at"
+          "created_at",
+          "trust_unverified_email"
         ],
         "additionalProperties": false
       },
@@ -3187,6 +3220,11 @@
           },
           "enabled": {
             "default": true,
+            "type": "boolean"
+          },
+          "trust_unverified_email": {
+            "default": false,
+            "description": "Accept a token whose email the provider does not mark as verified",
             "type": "boolean"
           }
         },
@@ -3230,6 +3268,9 @@
             ]
           },
           "enabled": {
+            "type": "boolean"
+          },
+          "trust_unverified_email": {
             "type": "boolean"
           }
         }
@@ -3654,6 +3695,9 @@
           "enabled": {
             "type": "boolean"
           },
+          "trust_unverified_email": {
+            "type": "boolean"
+          },
           "from_env": {
             "type": "boolean",
             "description": "Set in the environment: usable here, not editable"
@@ -3683,6 +3727,7 @@
           "client_id",
           "internal_address",
           "enabled",
+          "trust_unverified_email",
           "from_env",
           "client_secret_set",
           "needs_reentry",
@@ -3732,6 +3777,11 @@
           "enabled": {
             "default": false,
             "type": "boolean"
+          },
+          "trust_unverified_email": {
+            "default": false,
+            "description": "Accept an address this provider does not mark as verified. Leave off unless the provider is known to verify addresses without saying so",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3777,6 +3827,9 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "trust_unverified_email": {
+            "type": "boolean"
           }
         }
       },
@@ -3817,7 +3870,19 @@
         "properties": {
           "app": {
             "type": "string",
-            "description": "The app's own name for itself"
+            "description": "The app's own name for itself: anyone can register any name, nobody checks it"
+          },
+          "registered_at": {
+            "type": "string",
+            "description": "When the app registered itself"
+          },
+          "redirect_uri": {
+            "type": "string",
+            "description": "The whole address the person goes back to, which is where the code is sent"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "Always false: lore does not verify who an app is"
           },
           "returns_to": {
             "type": "string",
@@ -3860,6 +3925,9 @@
         },
         "required": [
           "app",
+          "registered_at",
+          "redirect_uri",
+          "verified",
           "returns_to",
           "person",
           "signed_in_with",
@@ -4311,6 +4379,7 @@
             "enum": [
               "created",
               "active",
+              "closing",
               "closed",
               "expired",
               "failed"
@@ -4432,6 +4501,7 @@
                   "enum": [
                     "created",
                     "active",
+                    "closing",
                     "closed",
                     "expired",
                     "failed"
