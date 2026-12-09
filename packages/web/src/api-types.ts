@@ -527,6 +527,23 @@ export interface paths {
         patch: operations["MethodsController_update"];
         trace?: never;
     };
+    "/admin/signin-methods/identities/{userId}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Forget the provider ids remembered for a person, so their next sign-in is trusted afresh (use when they really moved to another account at the provider) */
+        post: operations["MethodsController_resetIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/signin-methods/check": {
         parameters: {
             query?: never;
@@ -1079,6 +1096,7 @@ export interface components {
             internal_address: string | null;
             enabled: boolean;
             created_at: string;
+            trust_unverified_email: boolean;
         };
         CreateGatewayDto: {
             /** @description What this gateway is called, e.g. the company's MCP gateway */
@@ -1102,6 +1120,11 @@ export interface components {
             internal_address?: string;
             /** @default true */
             enabled: boolean;
+            /**
+             * @description Accept a token whose email the provider does not mark as verified
+             * @default false
+             */
+            trust_unverified_email: boolean;
         };
         UpdateGatewayDto: {
             name?: string;
@@ -1111,6 +1134,7 @@ export interface components {
             email_claim?: string;
             internal_address?: string | null;
             enabled?: boolean;
+            trust_unverified_email?: boolean;
         };
         CheckIssuerDto: {
             /** Format: uri */
@@ -1222,6 +1246,7 @@ export interface components {
             client_id: string;
             internal_address: string | null;
             enabled: boolean;
+            trust_unverified_email: boolean;
             /** @description Set in the environment: usable here, not editable */
             from_env: boolean;
             client_secret_set: boolean;
@@ -1251,6 +1276,11 @@ export interface components {
             internal_address?: string;
             /** @default false */
             enabled: boolean;
+            /**
+             * @description Accept an address this provider does not mark as verified. Leave off unless the provider is known to verify addresses without saying so
+             * @default false
+             */
+            trust_unverified_email: boolean;
         };
         UpdateMethodDto: {
             name?: string;
@@ -1261,6 +1291,7 @@ export interface components {
             client_secret?: string;
             internal_address?: string | null;
             enabled?: boolean;
+            trust_unverified_email?: boolean;
         };
         CheckMethodDto: {
             /** Format: uri */
@@ -1273,8 +1304,14 @@ export interface components {
             message: string;
         };
         ConnectRequestDto_Output: {
-            /** @description The app's own name for itself */
+            /** @description The app's own name for itself: anyone can register any name, nobody checks it */
             app: string;
+            /** @description When the app registered itself */
+            registered_at: string;
+            /** @description The whole address the person goes back to, which is where the code is sent */
+            redirect_uri: string;
+            /** @description Always false: lore does not verify who an app is */
+            verified: boolean;
             /** @description The host the person goes back to after deciding */
             returns_to: string;
             person: string;
@@ -1379,7 +1416,7 @@ export interface components {
         SessionDto_Output: {
             id: string;
             /** @enum {string} */
-            state: "created" | "active" | "closed" | "expired" | "failed";
+            state: "created" | "active" | "closing" | "closed" | "expired" | "failed";
             /** @description Slug of the knowledge base; null for a session from before knowledge bases */
             knowledge_base: string | null;
             /**
@@ -1414,7 +1451,7 @@ export interface components {
             items: {
                 id: string;
                 /** @enum {string} */
-                state: "created" | "active" | "closed" | "expired" | "failed";
+                state: "created" | "active" | "closing" | "closed" | "expired" | "failed";
                 /** @description Slug of the knowledge base; null for a session from before knowledge bases */
                 knowledge_base: string | null;
                 /**
@@ -2461,6 +2498,25 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MethodDto_Output"];
                 };
+            };
+        };
+    };
+    MethodsController_resetIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
