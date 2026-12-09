@@ -55,3 +55,60 @@ describe("identity binding (11)", async () => {
     assert.equal(methods.bindIdentity("u1", "https://idp.example.com", "sub-2"), true, "an administrator can clear it");
   });
 });
+
+describe("the public address and cookies (10, 23)", async () => {
+  const { SigninService } = await import("./signin.service");
+  const { sessionCookieName, readSessionCookie } = await import("../auth/decorators");
+  const svc = (publicUrl?: string) => new SigninService({} as never, {} as never, {} as never, {} as never, { get: () => publicUrl } as never);
+  const req = (hostname: string, protocol = "http") => ({ protocol, host: hostname, hostname });
+
+  it("(10) answers a loopback host when no public address is set, and nothing else", () => {
+    assert.equal(svc().baseUrl(req("localhost")), "http://localhost");
+    assert.throws(() => svc().baseUrl(req("evil.example")), (e: any) => /public address/.test(JSON.stringify(e.getResponse())));
+    assert.throws(() => svc().baseUrl(req("203.0.113.5")));
+  });
+  it("(23) takes the address from the setting, and refuses plain http for anything but localhost", () => {
+    assert.equal(svc("https://lore.example.com/").baseUrl(req("whatever")), "https://lore.example.com");
+    assert.equal(svc("https://lore.example.com").isSecure(req("x")), true);
+    assert.equal(svc("http://localhost:8480").isSecure(req("x")), false);
+    assert.throws(() => svc("http://lore.example.com").baseUrl(req("x")), (e: any) => /https/.test(JSON.stringify(e.getResponse())));
+  });
+  it("(23) names the session cookie with the __Host- prefix over https, and reads either name", () => {
+    assert.equal(sessionCookieName(true), "__Host-lore_session");
+    assert.equal(sessionCookieName(false), "lore_session");
+    assert.equal(readSessionCookie("a=1; __Host-lore_session=abc; b=2"), "abc");
+    assert.equal(readSessionCookie("lore_session=xyz"), "xyz");
+    assert.equal(readSessionCookie("x_lore_session=nope"), undefined);
+  });
+});
+
+describe("what a flood cannot grow without end (20)", async () => {
+  const { PendingRequests } = await import("../oauth/pending-requests");
+  it("keeps at most five thousand waiting consent requests, dropping the oldest", () => {
+    const p = new PendingRequests();
+    const first = p.add({ clientId: "c", redirectUri: "http://localhost/cb", challenge: "x", state: null, userId: "u" });
+    for (let i = 0; i < 5100; i++) p.add({ clientId: "c", redirectUri: "http://localhost/cb", challenge: "x", state: null, userId: "u" });
+    assert.equal(p.get(first.id), undefined, "the oldest is gone");
+    assert.equal((p as unknown as { map: Map<string, unknown> }).map.size, 5000);
+  });
+});
+
+describe("apps that registered and were never approved (7, 20)", async () => {
+  const { ConfigService } = await import("../config/config.service");
+  const { DatabaseService } = await import("../database/database.service");
+  const { AppsService } = await import("../auth/apps.service");
+  const config = new ConfigService(); const db = new DatabaseService(config); db.onModuleInit();
+  const apps = new AppsService(db);
+  it("forgets them after a day and keeps the ones someone approved", () => {
+    const unused = apps.registerClient("Nobody approved me", ["http://localhost/cb"]);
+    const used = apps.registerClient("Approved", ["http://localhost/cb"]);
+    db.conn.prepare("INSERT INTO users (id, name, is_admin, created_at, email) VALUES ('u9','u9@example.com',0,'2026-01-01','u9@example.com')").run();
+    apps.grantFor("u9", used.id);
+    assert.equal(apps.purgeUnusedClients(), 0, "not yet: they are fresh");
+    const old = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    db.conn.prepare("UPDATE oauth_clients SET created_at = ?").run(old);
+    assert.equal(apps.purgeUnusedClients(), 1);
+    assert.equal(apps.client(unused.id), undefined);
+    assert.ok(apps.client(used.id));
+  });
+});

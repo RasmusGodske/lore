@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 /** Connect an app as the person behind `cookie` (a browser session), by hand: register, authorize, approve, trade the code. Returns the app's tokens. */
-export async function connectApp(lore: string, cookie: string, name = "Test app", ip = `203.0.113.${1 + Math.floor(Math.random() * 253)}`) {
+export async function connectApp(lore: string, cookie: string, name = "Test app", ip = `198.18.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`) {
   const h = { "x-forwarded-for": ip };
   const redirect = "http://localhost:19998/cb";
   const reg = await fetch(`${lore}/oauth/register`, { method: "POST", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify({ client_name: name, redirect_uris: [redirect] }) });

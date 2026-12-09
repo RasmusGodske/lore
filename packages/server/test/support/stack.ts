@@ -25,8 +25,8 @@ export const skipReason = "stack tier: set LORE_TEST_URL and LORE_TEST_ADMIN_TOK
 
 export interface Reply { status: number; json: any; text: string }
 
-/** A made-up client address (documentation range), so tests that share one server do not share rate-limit buckets. */
-export const fakeIp = () => `203.0.113.${1 + Math.floor(Math.random() * 253)}`;
+/** A made-up client address, so tests that share one server do not share rate-limit buckets. */
+export const fakeIp = () => `198.18.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`; // the benchmarking range: 130,000 addresses, so two tests rarely share one
 
 export class Api {
   readonly ip = fakeIp();

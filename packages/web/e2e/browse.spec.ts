@@ -96,3 +96,29 @@ test("shows nothing of a knowledge base the person has no grant on", async ({ pa
   await expect(page.getByText("There is nothing at this path.")).toBeVisible();
   await expect(page.getByText("Secret plans")).toHaveCount(0);
 });
+
+test("frames the document on a quiet page, an old version distinctly, at desktop and phone width", async ({ page }) => {
+  const frame = page.getByLabel("Document", { exact: true });
+  const frameFacts = () => frame.evaluate((el) => {
+    const cs = getComputedStyle(el); const page = getComputedStyle(el.parentElement!.parentElement!);
+    return { border: parseFloat(cs.borderTopWidth), radius: parseFloat(cs.borderTopLeftRadius), padding: parseFloat(getComputedStyle(el.lastElementChild!).paddingLeft), bg: cs.backgroundColor, pageBg: page.backgroundColor, overflow: document.documentElement.scrollWidth > window.innerWidth };
+  });
+  await signIn(page, "ben@example.com", "Google", `/k/${slug}/file/customers/acme.md`);
+  await expect(frame.getByLabel("Front matter")).toBeVisible();
+  await expect(frame.getByRole("article")).toContainText("Acme grew");
+  const normalBorder = await frame.evaluate((el) => getComputedStyle(el).borderTopColor);
+  let f = await frameFacts();
+  expect(f.border).toBeGreaterThan(0); expect(f.radius).toBeGreaterThan(0); expect(f.padding).toBeGreaterThanOrEqual(16);
+  expect(f.bg).not.toEqual(f.pageBg); // a sheet on a page of another colour
+  expect(f.overflow).toBe(false);
+  await page.setViewportSize({ width: 390, height: 780 });
+  f = await frameFacts();
+  expect(f.border).toBeGreaterThan(0); expect(f.overflow).toBe(false);
+  await expect(frame).toBeInViewport({ ratio: 0.9 }); // not pushed off the side
+  // an old version is the same sheet with its own colour and the banner inside it
+  await page.goto(`/k/${slug}/history/customers/acme.md`);
+  await page.locator("tbody tr").last().getByRole("link", { name: "Open this version" }).click();
+  await expect(frame.getByText("This is an old version, read only.")).toBeVisible();
+  expect(await frame.evaluate((el) => getComputedStyle(el).borderTopColor)).not.toEqual(normalBorder);
+  expect((await frameFacts()).overflow).toBe(false);
+});
