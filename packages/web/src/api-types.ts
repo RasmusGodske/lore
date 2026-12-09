@@ -56,6 +56,24 @@ export interface paths {
         patch: operations["UsersController_update"];
         trace?: never;
     };
+    "/admin/users/{id}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A user's tokens: label, when made, when last used, whether revoked (admin only). The token itself is never shown again */
+        get: operations["UsersController_tokensOf"];
+        put?: never;
+        /** Mint a token for a user (admin only). How a new user gets their first token; afterwards they mint their own */
+        post: operations["UsersController_mintToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/machines": {
         parameters: {
             query?: never;
@@ -67,23 +85,6 @@ export interface paths {
         put?: never;
         /** Create a machine account with its first token (admin only). The token is shown once; lore keeps only a hash */
         post: operations["UsersController_createMachine"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/users/{id}/tokens": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mint a token for a user (admin only). How a new user gets their first token; afterwards they mint their own */
-        post: operations["UsersController_mintToken"];
         delete?: never;
         options?: never;
         head?: never;
@@ -133,6 +134,23 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["TokensController_revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/gateways/trusted-header": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the trusted identity header is on. It is for private networks, set only in the environment, and shown here read only */
+        get: operations["GatewaysController_trustedHeader"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -968,6 +986,13 @@ export interface components {
             /** @default false */
             admin: boolean;
         };
+        TokenDto_Output: {
+            id: string;
+            label: string;
+            created_at: string;
+            last_used_at: string | null;
+            revoked_at: string | null;
+        };
         CreateMachineDto: {
             /** @description Lowercase letters, digits, '.', '_', '-' or '+', e.g. report-bot */
             name: string;
@@ -1007,15 +1032,16 @@ export interface components {
             /** @description Label of the token in use */
             token: string;
         };
-        TokenDto_Output: {
-            id: string;
-            label: string;
-            created_at: string;
-            last_used_at: string | null;
-            revoked_at: string | null;
-        };
         RevokedDto_Output: {
             revoked: boolean;
+        };
+        TrustedHeaderDto_Output: {
+            enabled: boolean;
+            header: string | null;
+            /** @description The addresses allowed to set it */
+            proxies: string[];
+            /** @description The environment variables that control it; it cannot be changed in the UI */
+            env_names: string[];
         };
         GatewayDto_Output: {
             id: string;
@@ -1585,24 +1611,24 @@ export interface operations {
             };
         };
     };
-    UsersController_createMachine: {
+    UsersController_tokensOf: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: string;
+            };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateMachineDto"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TokenDto_Output"][];
+                };
             };
         };
     };
@@ -1628,6 +1654,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CreatedTokenDto_Output"];
                 };
+            };
+        };
+    };
+    UsersController_createMachine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMachineDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -1713,6 +1760,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RevokedDto_Output"];
+                };
+            };
+        };
+    };
+    GatewaysController_trustedHeader: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrustedHeaderDto_Output"];
                 };
             };
         };

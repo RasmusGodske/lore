@@ -10,6 +10,6 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   reporter: [["list"]],
-  use: { baseURL: process.env.LORE_TEST_URL ?? "http://localhost:8480", trace: "retain-on-failure", ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
+  use: { baseURL: process.env.LORE_UI_URL ?? process.env.LORE_TEST_URL ?? "http://localhost:8480", trace: "retain-on-failure", ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
   outputDir: "test-results",
 });

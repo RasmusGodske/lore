@@ -80,3 +80,8 @@ export class UpdateGatewayDto extends zodDto(z.object({
 
 export class CheckIssuerDto extends zodDto(z.object({ issuer: z.string().url(), internal_address: z.string().url().optional() })) {}
 export class CheckIssuerResultDto extends zodDto(z.object({ ok: z.boolean(), message: z.string() })) {}
+
+export class TrustedHeaderDto extends zodDto(z.object({
+  enabled: z.boolean(), header: z.string().nullable(), proxies: z.array(z.string()).describe("The addresses allowed to set it"),
+  env_names: z.array(z.string()).describe("The environment variables that control it; it cannot be changed in the UI"),
+})) {}
