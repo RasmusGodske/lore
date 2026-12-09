@@ -9,3 +9,5 @@ export { AdminGuard } from "./admin.guard";
 export { CurrentPrincipal, clientIp } from "./decorators";
 export { shortId, newSecret, hashSecret } from "./ids";
 export { WebSessionsService } from "./web-sessions.service";
+export { AppsService } from "./apps.service";
+export type { AppGrant, AppClient } from "./apps.service";

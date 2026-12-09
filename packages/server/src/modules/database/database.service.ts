@@ -38,6 +38,35 @@ CREATE TABLE IF NOT EXISTS sessions (
   closed_at TEXT,
   close_reason TEXT
 );
+CREATE TABLE IF NOT EXISTS oauth_clients (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  redirect_uris TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_grants (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  client_id TEXT NOT NULL REFERENCES oauth_clients(id),
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  revoked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+  hash TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL REFERENCES oauth_grants(id),
+  redirect_uri TEXT NOT NULL,
+  challenge TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  hash TEXT PRIMARY KEY,
+  grant_id TEXT NOT NULL REFERENCES oauth_grants(id),
+  kind TEXT NOT NULL CHECK (kind IN ('access','refresh')),
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
 CREATE TABLE IF NOT EXISTS web_sessions (
   id_hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
@@ -116,6 +145,8 @@ CREATE INDEX IF NOT EXISTS sessions_state ON sessions(state);
 CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(lower(email)) WHERE email IS NOT NULL;
 CREATE INDEX IF NOT EXISTS activity_ts ON activity_events(ts);
 CREATE INDEX IF NOT EXISTS activity_kind ON activity_events(kind, ts);
+CREATE INDEX IF NOT EXISTS oauth_grants_user ON oauth_grants(user_id);
+CREATE INDEX IF NOT EXISTS oauth_tokens_grant ON oauth_tokens(grant_id);
 CREATE INDEX IF NOT EXISTS grants_kb ON grants(kb_id);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id, created_at);
 CREATE INDEX IF NOT EXISTS audit_session ON audit_events(session_id, id);
