@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 
 const num = (fallback: number) => z.coerce.number().default(fallback);
@@ -21,6 +22,8 @@ export const EnvSchema = z.object({
   LORE_EXEC_OUTPUT_CAP_BYTES: num(1024 * 1024),
   LORE_AUDIT_HEAD_BYTES: num(64 * 1024),
   LORE_SEED_DIR: z.string().default("/app/seed"),
+  /** Names this server among others sharing one Docker daemon, so each only ever removes its own sandboxes. Defaults to a name made from the data directory. */
+  LORE_INSTANCE: z.preprocess(blankToUndefined, z.string().regex(/^[a-z0-9-]{1,40}$/).optional()),
   /** The built web UI (packages/web/dist). Served on the same origin as the API; absent means API only. */
   LORE_WEB_DIR: z.string().default("/app/web"),
   LORE_DOCKER_SOCKET: z.string().default("/var/run/docker.sock"),
@@ -47,6 +50,8 @@ export class ConfigService {
   get dataDir() { return this.env.LORE_DATA_DIR; }
   /** The data directory as the host Docker daemon sees it, for bind mounts. */
   get hostDataDir() { return this.env.LORE_HOST_DATA_DIR ?? this.env.LORE_DATA_DIR; }
+  /** Which sandboxes are this server's. */
+  get instanceId() { return this.env.LORE_INSTANCE ?? createHash("sha1").update(this.hostDataDir).digest("hex").slice(0, 10); }
   get dbPath() { return path.join(this.dataDir, "lore.db"); }
   /** The bare repository of one knowledge base. */
   repoPath(slug: string) { return path.join(this.dataDir, "kb", `${slug}.git`); }

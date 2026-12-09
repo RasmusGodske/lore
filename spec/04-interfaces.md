@@ -400,8 +400,9 @@ hour) and how long to keep backups (default 90 days).
   manifest; the browsable checkouts are rebuilt when the server starts. `lore-admin backup list`
   shows what is in the bucket. A knowledge base whose repository is missing is never made up at
   boot: the server says so in its log and leaves it.
-- **One lore server per Docker daemon.** A starting server removes sandbox containers it does not
-  know, so two servers on one daemon would remove each other's.
+- **Several servers on one Docker daemon** (a staging copy beside a real one) are safe: each labels its sandboxes with
+  an instance name (`LORE_INSTANCE`, by default made from its data directory) and only ever removes its own strays.
+  (A server of the first version does not label them and removes any, so never start one beside a running server.)
 
 ## What the administration pages read
 
