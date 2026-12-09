@@ -58,8 +58,8 @@ curl -s http://127.0.0.1:8480/health     # {"ok":true}
 curl -s https://lore.example.com/health  # the same, through Caddy with a real certificate
 ```
 
-To run unreleased code instead, sync a checkout with `deploy/sync.sh deploy@<ip>` and start it
-with `docker compose up -d --build`; expect the build to take ten minutes on a small server.
+To run unreleased code instead, copy a checkout to the server and start it with
+`docker compose up -d --build`; expect the build to take ten minutes on a small server.
 
 Create the first admin and their token:
 
@@ -68,17 +68,16 @@ docker compose exec orchestrator lore-admin user create <you> --admin
 docker compose exec orchestrator lore-admin token create <you> laptop
 ```
 
-From your laptop:
+From your laptop, register the server with your agent:
 
 ```bash
-lore login https://lore.example.com --token <token>
 claude mcp add --transport http lore https://lore.example.com/mcp --header "Authorization: Bearer <token>"
 ```
 
 ### 4.1 How people and agents sign in
 
-**Tokens** are the default and always work. Every user mints their own (`lore token create
-<label>`), an admin mints one for anybody (`lore admin user token <user> <label>`), and each is
+**Tokens** are the default and always work. A user mints their own (`POST /tokens`), an admin mints one for anybody
+(`POST /users/{id}/tokens`, or `lore-admin token create <user> <label>` on the server), and each is
 revoked on its own. **claude.ai** uses a token too, sent as a custom header from Anthropic's
 side; the steps are in the top-level README, *Connect claude.ai*.
 
@@ -128,118 +127,9 @@ the header is honoured from somewhere they control, can be anybody. Concretely:
   gateway address as the proxy. On this VM that is only you and the services you run; keep it
   that way, or put the proxy on its own Docker network and list its address there.
 
-## 5. Use a GitHub repository as the source of truth
+## 5. Backups
 
-lore runs in one of two ways:
-
-- **Standalone.** No remote configured; lore's own repository is the knowledge base. Nothing
-  else is needed, and nothing leaves the server.
-- **With a remote.** A git repository, for example on GitHub, is the source of truth. lore keeps
-  a local copy current, every session starts from the remote's `main`, and landing a change
-  means pushing it to the remote: an agent's push is only accepted once GitHub has taken it.
-
-The second mode gives you a continuously current off-site copy and GitHub's file browser,
-search, history and blame as a read-only way to look at the knowledge. It also makes the
-repository editable on GitHub: a change made there is what the next session starts from, and
-if it happens while a session is in progress, that session merges it exactly as it would merge
-another session's work. What you give up is that such edits do not appear in lore's audit log;
-they are visible in git history under their GitHub author instead.
-
-### 5.1 Create the repository
-
-On GitHub, create a repository, for example `your-org/knowledge`, private or public as you
-prefer. It may be empty: lore pushes its bundle root on first boot. It may also already
-contain a knowledge base: lore then takes it as its starting point. Do not have both lore
-history and unrelated GitHub history; if lore already ran standalone and you now point it at a
-non-empty repository, the two have diverged and lore refuses to guess (see 5.5).
-
-### 5.2 Create a token that may write to that one repository
-
-Use a fine-grained personal access token, so the credential cannot touch anything else.
-
-1. GitHub, top-right avatar, **Settings**.
-2. Left sidebar, bottom: **Developer settings**.
-3. **Personal access tokens**, then **Fine-grained tokens**, then **Generate new token**.
-4. Token name: `lore`. Expiration: your policy; a year is reasonable, and `lore admin status`
-   tells you when fetches start failing.
-5. **Resource owner**: your account, or the organisation that owns the repository.
-6. **Repository access**: *Only select repositories*, and pick the repository.
-7. **Permissions**, under *Repository permissions*: **Contents**, *Read and write*. That is the
-   only permission needed; **Metadata** is added automatically as read-only.
-8. Generate and copy the token. It starts with `github_pat_` and is shown once.
-
-For an organisation-owned repository, an organisation admin may need to allow or approve
-fine-grained tokens under the organisation's settings, *Personal access tokens*.
-
-### 5.3 Configure the server
-
-Add two lines to the server's `.env` (at `/srv/lore/.env` on the VM), then restart:
-
-```
-LORE_REMOTE_URL=https://github.com/your-org/knowledge.git
-LORE_REMOTE_TOKEN=github_pat_...
-```
-
-```bash
-cd /srv/lore && docker compose up -d
-```
-
-The token is handed to git through a credential helper at fetch and push time; it never
-appears in a URL, a log line, the database, a backup, or the API.
-
-**A token that rotates.** If something else keeps the token current, for example a GitHub App
-installation token renewed every hour, or a secret your container platform mounts and
-refreshes, give lore the file instead of the value:
-
-```
-LORE_REMOTE_URL=https://github.com/your-org/knowledge.git
-LORE_REMOTE_TOKEN_FILE=/run/secrets/lore-remote-token
-```
-
-lore reads the file at every fetch and push, trims surrounding whitespace, and uses what is
-there, so a renewed token takes effect at the next fetch without a restart. Set one of
-`LORE_REMOTE_TOKEN` and `LORE_REMOTE_TOKEN_FILE`, not both; with both the server refuses to
-start. The path is inside the orchestrator container, so mount the file there, for example
-with a `docker-compose.override.yml` beside the compose file:
-
-```yaml
-services:
-  orchestrator:
-    volumes:
-      - /etc/lore/remote-token:/run/secrets/lore-remote-token:ro
-```
-
-Keep it out of the data directory, which is backed up. If the file is missing or empty, that
-fetch or push fails, `lore admin remote status` shows `no remote token: LORE_REMOTE_TOKEN_FILE
-/run/secrets/lore-remote-token cannot be read` (or `is empty`) as the last error, and an
-agent's push is refused with the same words; nothing lands until the file is back.
-
-### 5.4 Check it
-
-```bash
-lore admin status          # includes the remote line
-lore admin remote status   # remote, last success, last error, diverged or not
-lore admin remote log      # recent fetches and landings, newest first
-lore admin remote sync     # fetch now
-```
-
-Open the repository on GitHub: `main` should show the knowledge base. Land something through
-a session and it appears within a second; edit a file on GitHub and the next session starts
-with it.
-
-### 5.5 If it diverges
-
-lore never forces anything. If local `main` and the remote's `main` have both moved with
-commits the other lacks, `lore admin remote status` reports *diverged*, sessions can still be
-created but nothing can land until an operator picks a side: either push lore's `main` to the
-remote with `--force` from the server, or reset lore's `main` to the remote's. In practice this
-only happens when a server that ran standalone is pointed at a repository that already has its
-own history.
-
-## 6. Backups
-
-The mirror above covers the knowledge itself. The database (users, tokens, audit) still needs
-an archive: `deploy/backup.sh` takes a consistent copy of the database and the knowledge
+`deploy/backup.sh` takes a consistent copy of the database and the knowledge
 repository, keeps a rotation locally, and optionally copies it off the machine. Enable the nightly timer:
 
 ```bash
@@ -250,10 +140,9 @@ sudo -u deploy deploy/backup.sh           # run one now and check /var/backups/l
 
 For off-machine copies, edit `/etc/lore/backup.env`: set `LORE_BACKUP_TARGET` to an rsync
 destination such as a Hetzner Storage Box (`u123456@u123456.your-storagebox.de:lore-backups`,
-after adding the server's `deploy` key to the box), and `LORE_MIRROR_REMOTE` to a private git
-repository the server can push to with a deploy key. Restore with `deploy/restore.sh <archive>`.
+after adding the server's `deploy` key to the box). Restore with `deploy/restore.sh <archive>`.
 
-## 7. Updating
+## 6. Updating
 
 Set `LORE_VERSION` in `.env` to the new release, then:
 

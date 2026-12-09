@@ -6,7 +6,6 @@
 #   LORE_BACKUP_DIR     local archive directory (default /var/backups/lore)
 #   LORE_BACKUP_KEEP    how many local archives to keep (default 14)
 #   LORE_BACKUP_TARGET  rsync destination, e.g. u123456@u123456.your-storagebox.de:lore-backups (optional)
-#   LORE_MIRROR_REMOTE  git remote to mirror the knowledge repo to, e.g. a private GitHub repo (optional)
 set -euo pipefail
 [ -f /etc/lore/backup.env ] && . /etc/lore/backup.env
 DATA="${LORE_DATA_DIR:-/srv/lore/data}"
@@ -33,8 +32,4 @@ ls -1t "$OUT"/lore-*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm -f
 if [ -n "${LORE_BACKUP_TARGET:-}" ]; then
   rsync -az --delete-after -e "ssh -o StrictHostKeyChecking=accept-new" "$OUT"/ "$LORE_BACKUP_TARGET"/
   echo "synced to $LORE_BACKUP_TARGET"
-fi
-if [ -n "${LORE_MIRROR_REMOTE:-}" ]; then
-  git --git-dir="$DATA/knowledge.git" push --mirror --quiet "$LORE_MIRROR_REMOTE"
-  echo "mirrored knowledge repo to $LORE_MIRROR_REMOTE"
 fi

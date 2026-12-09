@@ -32,13 +32,11 @@ The repo is an npm workspace with two packages beside `sandbox/Dockerfile`, `see
   `src/modules/{api,auth,audit,config,database,docker,git,sessions,mcp}`. Every module has
   a `README.md` and an `index.ts` that is its only importable surface; a conventions test
   enforces that no module imports another's internals and that there are no cycles.
-- `packages/cli` — the `lore` binary: a dependency-free HTTP client whose types are generated
-  from `openapi.json`. See `04-interfaces.md`.
 
 ### Tests
 
 Two tiers, both co-located with their subject as `*.spec.ts`. Isolated unit tests (hook
-rules, audit rendering, CLI argument and output handling, client error mapping) run with
+rules, audit rendering) run with
 `npm test`. Stack-tier tests drive a running orchestrator over HTTP with real sandboxes;
 they skip themselves unless `LORE_TEST_URL` and `LORE_TEST_ADMIN_TOKEN` are set, and
 `npm run test:stack` in `packages/server` runs them against the local compose stack. The

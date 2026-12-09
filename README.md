@@ -1,27 +1,13 @@
 # lore
 
 A git-backed knowledge base that AI agents and humans read and write through sandboxed
-sessions. `lore` is the command-line client; `lore-server` runs the sessions. The design is in
+sessions. `lore-server` runs the sessions, and agents reach it over MCP. The design is in
 [`spec/`](spec/README.md); this repository is its implementation.
 
 ## Use an existing lore server
 
-Someone running a server gives you its URL and a token. Then:
-
-```bash
-npm install -g @rasmusgodske/lore                       # needs Node 22 or newer
-lore login https://lore.example.com --token <token>     # saved to ~/.config/lore/config.json
-lore me
-```
-
-Give your agent the same server as an MCP server. The CLI speaks MCP over stdio and relays to
-the server you logged into, so no URL or token goes into the client's configuration:
-
-```bash
-claude mcp add lore -- lore mcp
-```
-
-Clients that can talk to a remote MCP server directly may skip the CLI:
+Someone running a server gives you its URL and a token. Give your agent the server as an MCP
+server:
 
 ```bash
 claude mcp add --transport http lore https://lore.example.com/mcp --header "Authorization: Bearer <token>"
@@ -29,10 +15,9 @@ claude mcp add --transport http lore https://lore.example.com/mcp --header "Auth
 
 Tools it gets: `lore_session_create`, `lore_shell` (session_id, command), `lore_session_list`,
 `lore_session_close`, and `lore_guide`. The guide to how lore works arrives as the server's
-instructions on connect; the same text is `lore guide` on the command line and `GET /guide` on
-the API. The Open Knowledge Format specification that documents follow is one step away from
-everywhere: `lore_guide` with topic `okf`, `/usr/share/lore/OKF-SPEC.md` inside any session,
-`lore guide okf`, or `GET /guide/okf`. Nothing forces an agent to read it, and nothing is
+instructions on connect; the same text is `GET /guide` on the API. The Open Knowledge Format
+specification that documents follow is one step away from everywhere: `lore_guide` with topic
+`okf`, `/usr/share/lore/OKF-SPEC.md` inside any session, or `GET /guide/okf`. Nothing forces an agent to read it, and nothing is
 validated: a team reads once, writes its own conventions into its repository, and agents
 follow those. Lore does not dictate what a repository contains.
 
@@ -49,8 +34,8 @@ Authorization: Bearer <token>
 
 The "no authentication" choice refers to OAuth, which lore does not implement; the header is
 what authenticates, and the connector dialog only offers the header field once OAuth is
-declined. Mint a token for this alone, `lore token create claude-ai` (or, as an admin for
-another user, `lore admin user token alice claude-ai`), so it can be revoked on its own: it
+declined. Mint a token for this alone (`POST /users/{id}/tokens`, or `lore-admin token create
+<user> claude-ai` on the server), so it can be revoked on its own: it
 lives in Anthropic's connector configuration rather than on a machine you control, and every
 session it opens is attributed to its user in the audit log.
 
@@ -66,10 +51,9 @@ Everything below is for running or developing the server.
 
 ```
 packages/server/     NestJS orchestrator: sessions, exec, git smart HTTP + hook, HTTP API, MCP, lore-admin
-packages/cli/        `lore`: the command-line client for humans and agents (no runtime dependencies)
 sandbox/Dockerfile   the agent's environment (git, ripgrep, jq, python3, coreutils)
-seed/                initial contents of the knowledge repo (index files, AGENTS.md)
-openapi.json         the HTTP contract, generated from the server; the CLI's types come from it
+seed/                initial contents of the knowledge repo (an OKF bundle root)
+openapi.json         the HTTP contract, generated from the server
 docker-compose.yml   local run; the same shape deploys to the VM with LORE_SANDBOX_RUNTIME=runsc
 deploy/              VM deployment: cloud-init, server creation, Caddy, backups, the guide
 .devcontainer/       everything a contributor needs; docker-in-docker, stack started on create
@@ -81,7 +65,7 @@ data/                created on first run: knowledge.git (bare), main/ (read-onl
 Open the repo in VS Code and choose "Reopen in Container". The container has node 22, git,
 docker-in-docker, sqlite3, ripgrep, jq, python3, gh, claude and omp baked in; on first open
 it installs dependencies, builds the images, starts the stack inside its own Docker daemon,
-creates an admin user `dev`, logs the `lore` CLI in, and registers the MCP server with Claude
+creates an admin user `dev`, and registers the MCP server with Claude
 Code. Sandboxes run under `runc` there, since gVisor cannot run inside a nested daemon.
 
 ## Run locally without the devcontainer
@@ -96,31 +80,15 @@ The orchestrator listens on `localhost:8480` (`LORE_PUBLIC_PORT` changes it) and
 documentation at `/docs`. Sandboxes run under `runc` locally; set `LORE_SANDBOX_RUNTIME=runsc`
 where gVisor is installed.
 
-## Use the CLI against a local stack
+## Administer the server
+
+Managing the server is admin-only and nothing an agent uses: the `/admin` routes of the HTTP
+API (documented at `/docs`), and `lore-admin` inside the orchestrator container, which stays as
+the break-glass path and creates the first admin:
 
 ```bash
-npm install -g @rasmusgodske/lore                 # or, from this checkout: npm install -g ./packages/cli
-lore login http://localhost:8480 --token <token>
-
-export LORE_SESSION=$(lore session create --purpose "How does the nightly import retry?")
-lore exec -- rg -il import topics/
-lore exec -- 'cat > topics/nightly-import.md' < nightly-import.md   # stdin is streamed in
-tar -C docs -c . | lore exec -- 'tar -x -C talks'                # so is a whole archive
-lore exec -- 'git add -A && git commit -m "..." && git push origin HEAD'
-lore session log                                                 # readable transcript; JSONL when piped
-lore session close
-```
-
-`LORE_URL` and `LORE_TOKEN` override the config file, which is how scripts and agents run without
-one. Exit codes: a command's own passes through; 100 to 104 with a `lore:` prefix on stderr mean
-the request never ran in the sandbox (connection, auth, unknown session, timeout, bad request).
-
-Managing the server is the `lore admin` namespace, admin-only and nothing an agent uses:
-`lore admin status`, `lore admin mirror status|log|sync`, `lore admin user create|list|token`.
-Admins create users and give them their first token; after that users mint their own:
-
-```bash
-lore admin user create alice && lore admin user token alice laptop
+docker compose exec orchestrator lore-admin user create alice
+docker compose exec orchestrator lore-admin token create alice laptop
 ```
 
 ## Tests
@@ -155,19 +123,8 @@ created from `deploy/cloud-init.yml`, running the published images from
 
 ## Releases
 
-A version tag publishes everything: `git tag v0.1.0 && git push origin v0.1.0` runs the tests,
-pushes both images to the GitHub Container Registry, and publishes `@rasmusgodske/lore` to npm
-with the same version. See `.github/workflows/release.yml`.
-
-## Use a GitHub repository as the source of truth
-
-Standalone, lore's own repository is the knowledge base. Set `LORE_REMOTE_URL` and
-`LORE_REMOTE_TOKEN` (or `LORE_REMOTE_TOKEN_FILE`, for a token something else rotates) and a git repository, for example on GitHub, becomes the source of truth
-instead: every session starts from its `main`, every landing is a push to it, and a change
-made on GitHub is what the next session sees. That is an off-site copy that is current within
-seconds, and GitHub's file browser and history as the way to look at the knowledge.
-`lore admin remote status` shows how it is going. The step-by-step, including the exact token
-permissions, is in [`deploy/README.md`](deploy/README.md).
+A version tag publishes the images: `git tag v0.1.0 && git push origin v0.1.0` runs the tests
+and pushes both images to the GitHub Container Registry. See `.github/workflows/release.yml`.
 
 ## Browse the knowledge directly
 

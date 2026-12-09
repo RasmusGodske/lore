@@ -3,7 +3,6 @@ FROM node:22-bookworm-slim AS build
 WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY packages/server/package.json packages/server/
-COPY packages/cli/package.json packages/cli/
 RUN npm ci --workspace=@lore/server --include-workspace-root=false
 COPY packages/server/tsconfig.json packages/server/nest-cli.json packages/server/
 COPY packages/server/src packages/server/src

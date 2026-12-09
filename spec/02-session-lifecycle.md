@@ -65,9 +65,8 @@ command that hits its timeout is reported as a transport error (code 103 / HTTP 
 
 **Bulk data goes in through stdin.** A file or an archive enters the workspace the way it
 would on any Unix box, piped into a command:
-`lore exec -- 'cat > topics/nightly-import/index.md' < index.md`, or
-`tar -C docs -c . | lore exec -- 'tar -x -C talks'`. The CLI streams its own stdin to the
-command whenever that stdin is not a terminal; the HTTP form is
+`cat > topics/nightly-import/index.md < index.md`, or
+`tar -x -C talks` fed a tar stream. The HTTP form is
 `POST /sessions/{id}/exec/stdin` (see `04-interfaces.md`). This replaced a side door an
 agent found during testing — `docker cp` into the sandbox from the host — which bypasses
 the audit log and only works when the agent runs on the same machine as Docker: true on a
@@ -125,7 +124,7 @@ separately.
 ## Session record
 
 One row in the `sessions` table of `/srv/lore/lore.db`. Rendered as JSON, which is what
-`lore session list --json` and `GET /sessions/{id}` return:
+`GET /sessions` and `GET /sessions/{id}` return:
 
 ```json
 {
@@ -163,7 +162,7 @@ Each row stores the operation, the acting user and token, the client IP (`X-Forw
 behind the reverse proxy on the VM), exit code, duration, full byte counts, and the first
 64 KB of stdin, stdout and stderr, with a `truncated` flag when any stream exceeded that.
 Binary stdin (a tar stream) is noted as `<binary, N bytes>` rather than stored.
-`lore session log --json` and `GET /sessions/{id}/log` render it as one JSON object per line:
+`GET /sessions/{id}/log` renders it as one JSON object per line:
 
 ```json
 {"ts":"2026-09-03T09:15:01Z","session":"k7m2xq","op":"exec","user_id":"3f2c","token_id":"9b7e","ip":"10.0.0.5","cmd":"rg -l 'nightly import' topics/","exit":0,"ms":34,"stdout_bytes":128}

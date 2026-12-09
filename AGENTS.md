@@ -11,20 +11,19 @@ decide which one is wrong; do not quietly work around it.
 ```
 spec/                 design: overview, architecture, session lifecycle, git model, interfaces, knowledge format
 packages/server/      NestJS orchestrator. src/modules/<name>/README.md says what each module hides
-packages/cli/         `lore`, the command-line client for people and agents; no runtime dependencies
 sandbox/Dockerfile    the agent's environment inside a session
 seed/                 initial contents of the knowledge repository: an OKF bundle root (index.md) and nothing else
-openapi.json          the HTTP contract, generated from the server; the CLI's types are generated from it
+openapi.json          the HTTP contract, generated from the server
 docker-compose.yml    local stack; the VM uses the same shape with LORE_SANDBOX_RUNTIME=runsc
 deploy/               VM deployment: cloud-init, create-server.sh (Hetzner API), backup/restore, deploy/README.md
-.devcontainer/        the contributor box: docker-in-docker, stack started and CLI logged in on create (admin user `dev`)
+.devcontainer/        the contributor box: docker-in-docker, stack started on create (admin user `dev`)
 data/                 runtime state (gitignored): knowledge.git (bare), main/ (read-only checkout), lore.db, sessions/
 ```
 
 lore does not dictate what a knowledge repository contains. The seed is an empty OKF bundle
 root; a team's writing conventions live in their own repository under whatever name they choose.
 How lore itself works is explained once, in `packages/server/src/modules/guide/guide.ts`, and
-served as the MCP instructions, `GET /guide`, `lore guide`, and the `lore_guide` tool. The OKF
+served as the MCP instructions, `GET /guide`, and the `lore_guide` tool. The OKF
 specification is vendored at `vendor/okf/SPEC.md`; `npm run vendor:okf` in `packages/server`
 regenerates the TypeScript copy the server embeds, and the sandbox image copies the file.
 
@@ -32,21 +31,20 @@ regenerates the TypeScript copy the server embeds, and the sandbox image copies 
 
 ```bash
 docker compose up -d --build                     # stack on localhost:8480 (LORE_PUBLIC_PORT to change); /docs has the API
-docker compose exec orchestrator lore-admin user create <name> --admin   # first admin only; afterwards: lore admin user ...
+docker compose exec orchestrator lore-admin user create <name> --admin   # first admin only; afterwards: the /admin routes
 docker compose exec orchestrator lore-admin token create <name> <label>
-npm install && npm run build && npm install -g ./packages/cli
-lore login http://localhost:8480 --token <token>
+npm install && npm run build
 
 npm test                                         # isolated tier, no Docker: unit + conventions
 npm run test:stack -w packages/server            # stack tier against the running compose stack
-npm run openapi                                  # after changing any route or DTO: regenerates openapi.json AND the CLI types
+npm run openapi                                  # after changing any route or DTO: regenerates openapi.json
 npm run vendor:okf -w packages/server            # after replacing vendor/okf/SPEC.md
 ```
 
 The stack tier reads the admin token from `data/.token-dev` (written by the devcontainer's
 post-create script) unless `LORE_TEST_ADMIN_TOKEN` is
-set. If you change a route or a DTO and do not run `npm run openapi`, the CLI compiles against
-a stale contract; the build does not catch that for you.
+set. If you change a route or a DTO and do not run `npm run openapi`, `openapi.json` goes
+stale; the build does not catch that for you.
 
 ## Conventions that are enforced
 
@@ -87,7 +85,7 @@ with the NestJS binding written from this repo. The parts a test will fail you o
   path, so the default just works there.
 - **The sandbox network is internal** (no internet). An agent running on the same machine as
   Docker can bypass the session with `docker cp`; on the VM it cannot. The sanctioned bulk
-  path is stdin: `tar -c . | lore exec -- 'tar -x'`.
+  path is stdin, through `POST /sessions/{id}/exec/stdin`.
 - **Under gVisor, sandboxes cannot use Docker's embedded DNS.** `lore-server` never resolved
   from a `runsc` sandbox. The orchestrator pins its own address on `lore-net` into each sandbox's
   hosts file (`DockerService`), taken from its container record, not from a name lookup, which
@@ -96,10 +94,6 @@ with the NestJS binding written from this repo. The parts a test will fail you o
   the host, and its SSH and Caddy answered. The bridge has a fixed name (`lore-net`) so the host
   firewall can refuse everything arriving from it; on ufw that rule must be inserted *before*
   the allow rules, because ufw stops at the first match.
-- **Quarantined objects can be pushed onward from pre-receive.** Git forbids ref updates while
-  `GIT_QUARANTINE_PATH` is set, and a local `git push` passes that variable to the receiving
-  side, which then refuses. Unset it for the push (`env -u GIT_QUARANTINE_PATH git push`); the
-  objects stay readable through `GIT_OBJECT_DIRECTORY`. This is how landing on the remote works.
 - **Never delete ufw rules by number in a loop.** Rule numbers shift after each deletion; a loop
   that deleted "rule 1 until the bridge rule is gone" removed the SSH, HTTP and HTTPS allows and
   locked the VM out (recovered through the provider's rescue system by setting `ENABLED=no` in
@@ -108,8 +102,6 @@ with the NestJS binding written from this repo. The parts a test will fail you o
 - **The stack tier writes to `main`.** It was once run against the production VM through a tunnel
   and left test documents in the real knowledge base. `stackTier()` now refuses non-local URLs
   unless `LORE_TEST_ALLOW_REMOTE=1`; only set that for a disposable server.
-- **`lore` reads stdin whenever it is not a terminal.** In scripts, add `< /dev/null` to an exec
-  that must not receive input.
 - **`printf` treats a leading `---` as an option.** Frontmatter written from a shell needs
   `printf -- '---\n...'` or a heredoc.
 - The **push audit row is written before the push response ends**, so a log read right after
@@ -118,11 +110,8 @@ with the NestJS binding written from this repo. The parts a test will fail you o
 ## Releasing
 
 A release is a tag. Before pushing one, both test tiers must be green: `npm test`, and the stack
-tier against the local stack in **both** modes, standalone and with `LORE_REMOTE_URL` pointing
-at a local bare repository (`git init --bare data/remote-test.git`, owned by root, started with
-`LORE_REMOTE_URL=file:///srv/lore/remote-test.git docker compose up -d`). Chain the steps with
-`&&`, never `;`: version 0.1.8 shipped with a remote-mode bug because a chain continued past a
-failing suite. Published versions cannot be replaced; a bad release is fixed by the next tag.
+tier against the local stack. Chain the steps with `&&`, never `;`, so a chain does not continue
+past a failing suite. Published versions cannot be replaced; a bad release is fixed by the next tag.
 
 ## Where things are decided
 

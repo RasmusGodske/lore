@@ -210,38 +210,3 @@ in-progress work is a subtle and annoying failure — not to prevent malice.
 If read isolation is ever wanted, the mechanism is not hooks. It is to stop giving sandboxes
 a general git remote and have the orchestrator seed each workspace with only the current
 state of `main`.
-
-## Remote as the source of truth
-
-lore runs standalone, its own bare repository being the knowledge base, or with a remote:
-a git repository elsewhere, typically on GitHub, configured with `LORE_REMOTE_URL` and
-a token: `LORE_REMOTE_TOKEN`, or `LORE_REMOTE_TOKEN_FILE`, the path of a file holding it
-(exactly one of the two; both is a boot error). With a remote, that repository is the truth and lore's is a copy kept
-current:
-
-- Before a session is created, when a sandbox fetches, at boot, on a periodic sweep, and on an
-  admin's request, lore fetches the remote's `main` and fast-forwards its own to it. If the
-  remote is empty, lore pushes its `main` there instead, so an empty repository becomes a
-  bundle root.
-- Landing happens on the remote. In pre-receive, under the push lock, the hook fetches the
-  remote's `main`, fast-forwards local `main` to it, checks the rules against that, and pushes
-  the session's commit to the remote. Only if the remote accepts does the hook accept; then
-  post-receive fast-forwards local `main` as usual. "Landed" means "on the remote".
-  Git quarantines incoming objects during pre-receive, but they can be pushed onward as long as
-  the quarantine marker is not passed to the receiving side.
-- A change made on the host directly is simply another writer. The next session starts from
-  it; a session already in progress has its push refused, merges it, and pushes again, exactly
-  as with a concurrent session. Such changes are not in lore's audit log; they are in git
-  history under their author.
-- lore never forces. If both sides have moved independently, which in practice only happens
-  when a standalone server is pointed at a repository with unrelated history, the state is
-  reported as diverged and an operator reconciles it.
-
-The credential is deployment configuration, handed to git through a credential helper; it
-is read at the moment of each fetch and push (from the file, trimmed, when the file setting is
-used), so a token the deployment rotates is used without a restart. A token file that is
-missing or empty fails that fetch or push with an error naming the file, which is what
-`GET /admin/remote` reports as the last error and what a refused landing tells the agent. No
-token setting at all means no credential, for a remote that needs none. It never enters the database, a backup, a URL, a log, or the API. `GET /admin/remote` reports the
-state, `GET /admin/remote/log` the recent fetches and landings, and `POST /admin/remote/sync`
-fetches now. Nothing in the system depends on a remote existing.
