@@ -62,20 +62,13 @@ Documents follow the Open Knowledge Format, which asks for little:
 
 You do not have to read the full specification, but it is one step away whenever you want it:
 the lore_guide tool with topic "okf" (MCP), /usr/share/lore/OKF-SPEC.md inside any session,
-\`lore guide okf\` (CLI), or GET /guide/okf (HTTP). Nothing is validated by the server; the
+or GET /guide/okf (HTTP). Nothing is validated by the server; the
 format is a convention readers rely on, not a gate.
 
 ## Bulk data
 
-Command output is capped at 1 MB, and a tool call carries no stdin, so a file that already
-exists on your machine should not be written through the shell tool. Use the lore
-command-line client on the machine you run on (not inside the sandbox): its own MCP server
-(\`lore mcp\`) offers lore_put, which copies a local file or directory into a session, and on
-the command line it streams stdin into a command:
-
-    tar -c . | lore exec <session_id> -- 'tar -x'
-
-Both send the bytes directly to the server; nothing passes through you.
+Command output is capped at 1 MB, and a tool call carries no stdin. Write files in the sandbox
+with the shell (heredocs, \`tee\`); for something large, split it into several commands.
 
 ## Audit
 

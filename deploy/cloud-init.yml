@@ -46,7 +46,6 @@ write_files:
     content: |
       # Filled in by hand (see deploy/README.md, "Backups").
       # LORE_BACKUP_TARGET=u123456@u123456.your-storagebox.de:lore-backups
-      # LORE_MIRROR_REMOTE=git@github.com:your-org/knowledge.git
       LORE_BACKUP_KEEP=14
 
 runcmd:

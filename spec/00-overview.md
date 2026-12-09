@@ -70,7 +70,7 @@ arrive as a command's stdin rather than through any side door. Slightly more ove
 interaction, in exchange for a complete audit trail of what agents accessed and did.
 
 **Self-hosted and portable.** Runs on a VM under our control. No dependency on GitHub,
-GitLab, or any SaaS. Optional mirroring to GitHub for backup is a separate concern.
+GitLab, or any SaaS.
 
 **Do not overbuild against the spec.** OKF is young and will change. Keep custom logic
 about frontmatter and structure to a minimum so a spec revision does not invalidate the
