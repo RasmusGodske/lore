@@ -53,7 +53,7 @@ export class DockerService {
         User: `${SANDBOX_UID}:${SANDBOX_UID}`,
         WorkingDir: "/workspace",
         Env: [`LORE_SESSION_ID=${sessionId}`, "HOME=/tmp", "GIT_TERMINAL_PROMPT=0"],
-        Labels: { "lore.session": sessionId, "lore.role": "sandbox" },
+        Labels: { "lore.session": sessionId, "lore.role": "sandbox", "lore.instance": this.config.instanceId },
         HostConfig: {
           Runtime: env.LORE_SANDBOX_RUNTIME,
           NetworkMode: "none",
@@ -85,7 +85,7 @@ export class DockerService {
   /** session id -> container id for every sandbox this orchestrator created. */
   async listSandboxes(): Promise<Map<string, string>> {
     try {
-      const list = await this.docker.listContainers({ all: true, filters: { label: ["lore.role=sandbox"] } });
+      const list = await this.docker.listContainers({ all: true, filters: { label: ["lore.role=sandbox", `lore.instance=${this.config.instanceId}`] } });
       return new Map(list.map((c) => [c.Labels["lore.session"], c.Id]));
     } catch (e) { this.wrap(e); }
   }

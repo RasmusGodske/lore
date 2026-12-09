@@ -8,3 +8,4 @@ dist/
 dev/.generated/
 test-results/
 playwright-report/
+dev/demo/.generated/
