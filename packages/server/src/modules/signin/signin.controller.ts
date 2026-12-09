@@ -37,14 +37,22 @@ export class SigninController {
       expectEmail = (email ?? "").trim().toLowerCase();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(expectEmail)) throw badRequest("give the first administrator's email address");
     }
-    const url = await this.signin.begin({ method, purpose: isSetup ? "setup" : "signin", baseUrl: this.signin.baseUrl(req), returnTo: safeReturn(ret), expectEmail });
+    const { url, binding } = await this.signin.begin({ method, purpose: isSetup ? "setup" : "signin", baseUrl: this.signin.baseUrl(req), returnTo: safeReturn(ret), expectEmail });
+    this.bind(req, res, binding);
     res.redirect(302, url);
+  }
+
+  /** The browser that starts a sign-in is the only one that may finish it. */
+  private bind(req: Request, res: Response, binding: string) {
+    const secure = this.signin.baseUrl(req).startsWith("https:");
+    res.append("Set-Cookie", `lore_login=${binding}; HttpOnly; SameSite=Lax; Path=/auth; Max-Age=600${secure ? "; Secure" : ""}`);
   }
 
   @Get("auth/callback")
   @ApiOperation({ summary: "Where the provider sends the browser back; signs the person in, or says why not" })
   async callback(@Query() q: { code?: string; state?: string; error?: string }, @Req() req: Request, @Res() res: Response) {
-    const o = await this.signin.finish(q, clientIp(req));
+    const o = await this.signin.finish(q, clientIp(req), cookieOf(req, "lore_login"));
+    res.append("Set-Cookie", "lore_login=; Max-Age=0; Path=/auth");
     const secure = this.signin.baseUrl(req).startsWith("https:");
     const setCookie = (cookie: string, expires: Date) =>
       res.append("Set-Cookie", `lore_session=${cookie}; HttpOnly; SameSite=Lax; Path=/; Expires=${expires.toUTCString()}${secure ? "; Secure" : ""}`);

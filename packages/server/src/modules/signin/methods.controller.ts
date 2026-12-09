@@ -58,6 +58,8 @@ export class MethodsController {
   async test(@Param("id") id: string, @Req() req: Request, @Res() res: Response) {
     const m = this.methods.get(id);
     if (!m) throw badRequest(`no sign-in method '${id}'`);
-    res.redirect(302, await this.signin.begin({ method: m, purpose: "test", baseUrl: this.signin.baseUrl(req), returnTo: "/manage/settings" }));
+    const { url, binding } = await this.signin.begin({ method: m, purpose: "test", baseUrl: this.signin.baseUrl(req), returnTo: "/manage/settings" });
+    res.append("Set-Cookie", `lore_login=${binding}; HttpOnly; SameSite=Lax; Path=/auth; Max-Age=600${this.signin.baseUrl(req).startsWith("https:") ? "; Secure" : ""}`);
+    res.redirect(302, url);
   }
 }

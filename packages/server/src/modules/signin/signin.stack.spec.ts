@@ -74,11 +74,17 @@ describe("signing in", { skip: stack ? false : skipReason }, async () => {
 
   it("does not let the same callback be used twice, or a made-up state", async () => {
     const l = await signInAs(lore, "/auth/start/google", ben);
-    const again = await fetch(l.callbackUrl, { redirect: "manual" });
+    const again = await fetch(l.callbackUrl, { redirect: "manual", headers: { cookie: l.binding } });
     assert.match(again.headers.get("location") ?? "", /^\/signin\?error=/);
-    assert.equal(again.headers.getSetCookie().length, 0);
+    assert.equal(again.headers.getSetCookie().some((c) => c.startsWith("lore_session=") && !/Max-Age=0/.test(c)), false);
     const forged = await fetch(`${lore}/auth/callback?code=x&state=nope`, { redirect: "manual" });
     assert.match(forged.headers.get("location") ?? "", /^\/signin\?error=/);
+  });
+
+  it("lets only the browser that started a sign-in finish it, so a code someone else got cannot log a victim in as them", async () => {
+    const stolen = await signInAs(lore, "/auth/start/google", ben, { withoutBinding: true });
+    assert.equal(stolen.cookie, null);
+    assert.match(stolen.location, /^\/signin\?error=/);
   });
 
   it("applies the allowed email domains on top of the list", async () => {
