@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { AuthService } from "./auth.service";
-import { IS_PUBLIC, IS_APP_ALLOWED, RateLimiter, forbidden, tooMany } from "../api";
+import { IS_PUBLIC, IS_APP_ALLOWED, RateLimiter, forbidden, ipBucket, tooMany } from "../api";
 import { TransportError } from "../api";
 import { clientIp, readSessionCookie } from "./decorators";
 
@@ -15,10 +15,9 @@ export class BearerAuthGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest();
     const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "");
     const header = this.auth.trustedHeader;
-    const cookie = readSessionCookie(req.headers.cookie);
+    const cookie = readSessionCookie(req.headers.cookie, req.protocol === "https");
     const ip = clientIp(req);
-    // Guessing a token, a cookie or a gateway's token: a client that keeps presenting bad credentials is slowed down, whoever it claims to be.
-    if (!this.limiter.has(`bad-credentials:${ip}`, 30, 60_000)) throw tooMany("too many failed attempts to authenticate from this address; try again in a minute");
+    const bucket = `bad-credentials:${ipBucket(ip)}`;
     try {
       req.principal = await this.auth.authenticate({
         cookie,
@@ -28,7 +27,12 @@ export class BearerAuthGuard implements CanActivate {
         ip,
       });
     } catch (e) {
-      if (e instanceof TransportError && e.getStatus() === 401) this.limiter.hit(`bad-credentials:${ip}`, 30, 60_000);
+      // Guessing a credential is slowed down, but a *valid* credential is never refused because of someone else's guesses from the same
+      // address (an office, a gateway): only failures of credentials that were presented are counted, and only a failure is answered 429.
+      if (e instanceof TransportError && e.getStatus() === 401) {
+        const presented = !!(m || cookie || (header && req.headers[header] !== undefined));
+        if (presented && !this.limiter.hit(bucket, 30, 60_000)) throw tooMany("too many failed attempts to authenticate from this address; slow down");
+      }
       throw e;
     }
     if (req.principal.via === "app" && !this.reflector.getAllAndOverride<boolean>(IS_APP_ALLOWED, [ctx.getHandler(), ctx.getClass()])) {

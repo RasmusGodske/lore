@@ -442,3 +442,5 @@ and nothing they run executes outside a sandbox.
 - Caddy sets `Strict-Transport-Security` (see `Caddyfile.example`); lore sets `Cache-Control: no-store` and, over https, the `__Host-` session cookie.
 - Leave `LORE_RATE_LIMIT_SCALE` unset. If you do not want apps to register themselves (new MCP clients cannot connect then), turn off `oauth.registration_enabled` in Settings.
 - `LORE_MAX_COMMIT_MB` bounds what one session may commit (default 200); put the data directory on a volume with room.
+- A first start on a bare IP address cannot sign in until `LORE_SERVER_PUBLIC_URL` is set: the setup page says so, and so does `/setup/status` (`problem`).
+- A session whose files could not be committed (a very large file, a git error) is kept on the server and flagged, never removed automatically; an administrator decides.

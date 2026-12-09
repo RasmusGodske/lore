@@ -455,3 +455,15 @@ What a deployment that is reachable from anywhere can rely on, each with a test.
   refused until an administrator resets it (`POST /admin/signin-methods/identities/<user>/reset`).
 - **A session may not outgrow its disk**: a commit over `LORE_MAX_COMMIT_MB` (default 200) is refused; a nested repository or a symbolic
   link that is absolute or climbs out of the knowledge base is left out of every commit.
+
+## What an administrator can and cannot see
+
+Being an administrator manages people, knowledge bases, grants, settings and backups; it is not a key to the content.
+
+- **Without a grant** an administrator cannot read a knowledge base's files, cannot type into anyone's session, and cannot read what a
+  session printed (`/sessions/<id>/log`, an event's output): all of that is the knowledge base's content.
+- **They do see**, as the activity log is for them by design (decision 5), that sessions exist and whose they are, and **each
+  command a session ran, in full**. Agents write files with commands, so a command can carry content; an installation that cannot accept that
+  should not make someone an administrator. They can also give themselves a grant, after which they read like anyone with it; the grant is
+  there for everyone to see on the knowledge base's access list and on their own account page.
+- A session closed by an administrator is committed as its owner (the work is the owner's); the activity log names who closed it.

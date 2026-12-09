@@ -91,11 +91,45 @@ describe("commitAndLand", async () => {
     fs.symlinkSync("../../outside", path.join(s.workspace, "up-link.md"));
     fs.writeFileSync(path.join(s.workspace, "real.md"), "real\n");
     fs.symlinkSync("real.md", path.join(s.workspace, "ok-link.md"));
+    // (N3) a chain of links that each look harmless: d/up -> .. and chain.md -> d/up/..
+    fs.mkdirSync(path.join(s.workspace, "d")); fs.symlinkSync("..", path.join(s.workspace, "d", "up")); fs.symlinkSync("d/up/..", path.join(s.workspace, "chain.md"));
     assert.equal((await land(s)).kind, "landed");
     const files = run(["--git-dir", bare, "ls-tree", "-r", "main"]).split("\n").map((l) => l.split("\t")[1]);
     assert.ok(files.includes("real.md") && files.includes("ok-link.md"));
-    for (const bad of ["probe", "abs-link.md", "up-link.md"]) assert.ok(!files.includes(bad), bad);
+    for (const bad of ["probe", "abs-link.md", "up-link.md", "chain.md", "d/up"]) assert.ok(!files.includes(bad), bad);
     assert.ok(!run(["--git-dir", bare, "ls-tree", "-r", "main"]).includes("160000"), "no gitlink");
+  });
+
+  it("(N2) does not land files that still hold conflict markers main does not hold: they wait on a side branch with the reason", async () => {
+    const s = await open("s11");
+    fs.writeFileSync(path.join(s.workspace, "half-resolved.md"), "<<<<<<< a\none\n=======\ntwo\n>>>>>>> b\n");
+    const before = main();
+    const r = await land(s);
+    assert.equal(r.kind, "unmerged");
+    assert.match((r as { reason?: string }).reason ?? "", /conflict markers/);
+    assert.equal(main(), before);
+    assert.equal(show("unmerged/s11", "half-resolved.md").includes("<<<<<<<"), true);
+  });
+
+  it("(N2) lands a document that merely mentions the marker, as one about merging might (only a whole conflict block counts)", async () => {
+    const a = await open("s12");
+    fs.writeFileSync(path.join(a.workspace, "about-merging.md"), "Look for a line starting with <<<<<<< in the file.\n<<<<<<< like this, but never closed\n");
+    assert.equal((await land(a)).kind, "landed");
+    const b = await open("s13");
+    fs.appendFileSync(path.join(b.workspace, "about-merging.md"), "more words\n");
+    assert.equal((await land(b)).kind, "landed");
+  });
+
+  it("(N8) keeps the work on its side branch when landing itself fails", async () => {
+    const s = await open("s14");
+    fs.writeFileSync(path.join(s.workspace, "kept.md"), "kept\n");
+    const failing = new GitRepoService(config, { run: async (fn: () => Promise<unknown>) => fn() } as never);
+    const real = (failing as unknown as { gitDir: (s: string, a: string[], e?: object) => Promise<{ code: number; stdout: string; stderr: string }> }).gitDir.bind(failing);
+    (failing as unknown as { gitDir: unknown }).gitDir = async (slug: string, args: string[], env?: object) => (args[0] === "update-ref" && args[1] === "refs/heads/main" ? { code: 1, stdout: "", stderr: "disk full" } : real(slug, args, env));
+    const r = await failing.commitAndLand({ slug: "kb", sessionId: s.id, workspace: s.workspace, baseCommit: s.baseCommit, email: "ana@example.com", message: "m" });
+    assert.equal(r.kind, "unmerged");
+    assert.match((r as { reason?: string }).reason ?? "", /landing failed/);
+    assert.equal(show("unmerged/s14", "kept.md"), "kept");
   });
 
   it("(16) refuses to commit more than the limit, and leaves main alone", async () => {

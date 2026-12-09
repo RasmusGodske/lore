@@ -44,6 +44,7 @@ export class CheckResultDto extends zodDto(z.object({ ok: z.boolean(), message: 
 
 export class SetupStatusDto extends zodDto(z.object({
   needed: z.boolean(), code_verified: z.boolean(),
+  problem: z.string().nullable().describe("Why signing in cannot work yet (for example the public address is not set), in words for the person setting up"),
   methods: z.array(z.object({ id: z.string(), name: z.string(), kind: MethodKindSchema })).describe("Methods set in the environment; only these can be used to set up"),
 })) {}
 export class SetupCodeDto extends zodDto(z.object({ code: z.string().min(4).max(20) })) {}

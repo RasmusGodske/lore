@@ -81,7 +81,7 @@ export class McpServerFactory {
     }, async ({ session_id }) => {
       try {
         const s = await sessions.close(p, session_id);
-        const what = s.changes === "unmerged" ? `kept on the side branch ${s.unmerged_branch} because it conflicts with changes made since; open a session with branch "${s.unmerged_branch}", merge, and close it` : s.changes === "committed" ? `committed (${s.commit?.slice(0, 7)}) and landed` : s.changes === "none" ? "nothing changed, nothing committed" : s.changes;
+        const what = s.changes === "unmerged" ? `kept on the side branch ${s.unmerged_branch}, not landed: ${(s.close_reason ?? "").split("kept on a side branch: ")[1] ?? "it conflicts with changes made since"}. Open a session with branch "${s.unmerged_branch}": lore prepares the files with main merged in, conflict markers where they disagree; resolve them and close it` : s.changes === "committed" ? `committed (${s.commit?.slice(0, 7)}) and landed` : s.changes === "none" ? "nothing changed, nothing committed" : s.changes === "failed" ? `its changes could not be committed (${s.close_reason ?? "see the server's log"}); the files are kept on the server for an administrator, nothing was thrown away` : s.changes;
         return text(`session ${s.id} closed: ${what}`);
       }
       catch (e) { return errorResult(e); }

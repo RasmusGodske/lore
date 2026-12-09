@@ -52,6 +52,8 @@ session on that knowledge base with branch set to unmerged/<session>. lore prepa
 for you: your commit with the current main already merged into it. Where the two disagree, the
 files carry conflict markers (<<<<<<< ======= >>>>>>>): read both sides, leave the files as they
 should be, and close the session. You do not run git merge. When that lands, the side branch is removed.
+A session whose files still contain a whole conflict block (the three marker lines) is not landed either: it waits on its side
+branch again, with the reason, until the markers are resolved.
 
 An app acts only as its person, and lore checks the person's access on every call. If the
 person's access is removed, what a session has changed is discarded when it ends.

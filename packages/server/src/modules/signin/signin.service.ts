@@ -112,7 +112,7 @@ export class SigninService {
     if (user.disabled_at) return refuse("the person is disabled");
     const allowed = this.settings.get<string[]>("signing_in.allowed_domains") ?? [];
     if (allowed.length && !allowed.includes(email.split("@")[1])) return refuse(`the domain ${email.split("@")[1]} is not allowed`);
-    if (!this.methods.bindIdentity(user.id, method.issuer, who.subject)) return refuse("the provider's own id for this address is not the one first seen; an administrator must confirm the change");
+    if (!this.users.bindIdentity(user.id, method.issuer, who.subject)) return refuse("the provider's own id for this address is not the one first seen; an administrator must confirm the change");
     this.activity.record({ kind: "sign-in", user_id: user.id, email, method: method.id, ip });
     const s = this.web.start(user.id, method.id, ip);
     return { kind: "signed-in", cookie: s.cookie, expires: s.expires, returnTo: at.returnTo };

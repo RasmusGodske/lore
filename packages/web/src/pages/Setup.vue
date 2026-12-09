@@ -57,6 +57,7 @@ function finish() { sessionStorage.setItem("lore.setup.email", email.value.trim(
       <div><div class="font-semibold">Set up lore</div><div class="text-xs text-muted-foreground">first start</div></div>
     </div>
     <Alert v-if="error" variant="destructive" class="max-w-xl" data-testid="setup-error"><AlertDescription>{{ error }}</AlertDescription></Alert>
+    <Alert v-if="status?.problem" variant="destructive" class="max-w-xl" data-testid="setup-problem"><AlertDescription>{{ status.problem }}. Set <code class="font-mono">LORE_SERVER_PUBLIC_URL</code> to the address people use (for example https://lore.example.com), restart the server, and open this page again.</AlertDescription></Alert>
     <Skeleton v-if="!status" class="h-64 w-full max-w-md" />
     <div v-else class="flex w-full max-w-4xl flex-wrap justify-center gap-5">
       <Card class="w-full max-w-md" :class="verified ? 'opacity-60' : ''" aria-labelledby="h-code">

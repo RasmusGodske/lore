@@ -5,7 +5,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { AdminGuard, AppsService, CurrentPrincipal, TokensService, UsersService, WebSessionsService } from "../auth";
 import type { Principal } from "../auth";
-import { Public, RateLimiter, forbidden, tooMany, TransportError } from "../api";
+import { Public, RateLimiter, forbidden, ipBucket, tooMany, TransportError } from "../api";
 import { SettingsService } from "../settings";
 import { clientIp, readSessionCookie } from "../auth";
 import { AccessService } from "../knowledge";
@@ -77,7 +77,7 @@ export class OauthController {
   @HttpCode(201)
   register(@Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response) {
     if (!this.settings.get<boolean>("oauth.registration_enabled")) return oauthError(res, 403, "access_denied", "this server does not let new apps register themselves");
-    if (!this.limiter.hit(`oauth-register:${clientIp(req)}`, 10, 3_600_000)) return oauthError(res, 429, "temporarily_unavailable", "too many registrations from this address; try again later");
+    if (!this.limiter.hit(`oauth-register:${ipBucket(clientIp(req))}`, 10, 3_600_000)) return oauthError(res, 429, "temporarily_unavailable", "too many registrations from this address; try again later");
     const parsed = z.object({
       client_name: z.string().trim().min(1).max(100).default("An app"),
       redirect_uris: z.array(z.string().max(500)).min(1).max(10),
@@ -94,14 +94,14 @@ export class OauthController {
   @Public() @ApiExcludeEndpoint()
   @Get("oauth/authorize")
   authorize(@Query() q: Record<string, string | undefined>, @Req() req: Request, @Res() res: Response) {
-    if (!this.limiter.hit(`oauth-authorize:${clientIp(req)}`, 60, 60_000)) return oauthError(res, 429, "temporarily_unavailable", "too many requests");
+    if (!this.limiter.hit(`oauth-authorize:${ipBucket(clientIp(req))}`, 60, 60_000)) return oauthError(res, 429, "temporarily_unavailable", "too many requests");
     const client = q.client_id ? this.apps.client(q.client_id) : undefined;
     // Until the client and its redirect address check out, nothing is redirected: an error page, not a bounce.
     if (!client || !q.redirect_uri || !client.redirect_uris.includes(q.redirect_uri)) return oauthError(res, 400, "invalid_request", "unknown client or redirect_uri");
     const back = (error: string, description: string) => res.redirect(302, redirectWith(q.redirect_uri!, { error, error_description: description, state: q.state ?? null }));
     if (q.response_type !== "code") return back("unsupported_response_type", "only response_type=code");
     if (!q.code_challenge || q.code_challenge_method !== "S256") return back("invalid_request", "PKCE with code_challenge_method=S256 is required");
-    const cookie = readSessionCookie(req.headers.cookie);
+    const cookie = readSessionCookie(req.headers.cookie, req.protocol === "https");
     const userId = cookie ? this.web.userIdFor(cookie) : undefined;
     if (!userId) return res.redirect(302, `/signin?${new URLSearchParams({ return: req.originalUrl })}`);
     const p = this.pending.add({ clientId: client.id, redirectUri: q.redirect_uri, challenge: q.code_challenge, state: q.state ?? null, userId });
@@ -142,7 +142,7 @@ export class OauthController {
   @Post("oauth/token")
   @HttpCode(200)
   token(@Body() b: Record<string, string | undefined>, @Req() req: Request, @Res() res: Response) {
-    if (!this.limiter.hit(`oauth-token:${clientIp(req)}`, 60, 60_000)) return oauthError(res, 429, "slow_down", "too many requests; slow down");
+    if (!this.limiter.hit(`oauth-token:${ipBucket(clientIp(req))}`, 60, 60_000)) return oauthError(res, 429, "slow_down", "too many requests; slow down");
     res.set("Cache-Control", "no-store").set("Pragma", "no-cache");
     const reply = (t: { access_token: string; refresh_token: string; expires_in: number }) => res.json({ ...t, token_type: "Bearer", scope: "lore" });
     if (b.grant_type === "authorization_code") {
@@ -166,7 +166,7 @@ export class OauthController {
   @Post("oauth/revoke")
   @HttpCode(200)
   revoke(@Body() b: Record<string, string | undefined>, @Req() req: Request, @Res() res: Response) {
-    if (!this.limiter.hit(`oauth-token:${clientIp(req)}`, 60, 60_000)) return oauthError(res, 429, "slow_down", "too many requests; slow down");
+    if (!this.limiter.hit(`oauth-token:${ipBucket(clientIp(req))}`, 60, 60_000)) return oauthError(res, 429, "slow_down", "too many requests; slow down");
     if (b.token) this.apps.revokeToken(b.token);
     res.status(200).end();
   }

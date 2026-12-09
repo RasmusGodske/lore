@@ -1226,6 +1226,8 @@ export interface components {
         SetupStatusDto_Output: {
             needed: boolean;
             code_verified: boolean;
+            /** @description Why signing in cannot work yet (for example the public address is not set), in words for the person setting up */
+            problem: string | null;
             /** @description Methods set in the environment; only these can be used to set up */
             methods: {
                 id: string;

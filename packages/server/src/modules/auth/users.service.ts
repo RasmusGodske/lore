@@ -86,4 +86,18 @@ export class UsersService {
   byName(name: string): UserRow | undefined {
     return this.db.conn.prepare("SELECT * FROM users WHERE name = ?").get(name) as unknown as UserRow | undefined;
   }
+
+  /**
+   * The address is the identity, and an address can change hands at a provider. The first sign-in of a person with a provider
+   * remembers the provider's own id for them (`sub`); a later sign-in by the same address with another id is refused.
+   */
+  bindIdentity(userId: string, issuer: string, subject: string): boolean {
+    const row = this.db.conn.prepare("SELECT subject FROM identities WHERE user_id = ? AND issuer = ?").get(userId, issuer) as { subject: string } | undefined;
+    if (!row) { this.db.conn.prepare("INSERT INTO identities (user_id, issuer, subject, first_seen) VALUES (?, ?, ?, ?)").run(userId, issuer, subject, now()); return true; }
+    return row.subject === subject;
+  }
+
+  /** An administrator who knowingly moves a person to another account at the provider clears what was remembered. */
+  forgetIdentities(userId: string): void { this.db.conn.prepare("DELETE FROM identities WHERE user_id = ?").run(userId); }
+
 }

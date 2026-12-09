@@ -88,6 +88,25 @@ describe("review: sessions", { skip: stack ? false : skipReason }, () => {
     assert.equal(await main("clash.md"), "resolved\n");
   });
 
+  it("(N2) a fix session that leaves the conflict markers in does not land them: it waits on its side branch, with the reason", async () => {
+    const slug = await freshKb(stack!);
+    const a = await freshUser(stack!, { grants: { [slug]: "write" } });
+    const s1 = await a.api.createSession(slug, "one"); const s2 = await a.api.createSession(slug, "two");
+    await a.api.exec(s1, "echo from-one > clash.md"); await a.api.exec(s2, "echo from-two > clash.md");
+    await a.api.close(s1);
+    const second = (await a.api.close(s2)).json;
+    const fix = await a.api.createSession(slug, "fix without resolving", { branch: second.unmerged_branch });
+    await a.api.exec(fix, "echo unrelated > other.md"); // the markers in clash.md stay
+    const via = await mcp(a.api.token, "lore_session_close", { session_id: fix });
+    assert.match(via.text, /kept on the side branch unmerged\//);
+    assert.match(via.text, /conflict markers/);
+    const main = await a.api.call("GET", `/knowledge-bases/${slug}/file?path=clash.md`);
+    assert.equal(main.json.text, "from-one\n", "main still holds the first one, not the markers");
+    const s = (await a.api.call("GET", `/sessions/${fix}`)).json;
+    assert.deepEqual([s.changes, s.state], ["unmerged", "closed"]);
+    assert.notEqual(s.unmerged_branch, second.unmerged_branch);
+  });
+
   it("(3) a sandbox that dies does not take the session's work with it: it is committed", async () => {
     const id = await alice.api.createSession(kb, "work in a sandbox that dies");
     await alice.api.exec(id, "echo survived > survivor.md");
@@ -117,5 +136,33 @@ describe("review: sessions", { skip: stack ? false : skipReason }, () => {
     const tree = (await alice.api.call("GET", `/knowledge-bases/${kb}/tree`)).json.map((e: any) => e.name);
     assert.ok(tree.includes("fine.md") && tree.includes("ok-link.md"), "a relative link inside the tree is kept");
     for (const bad of ["probe", "abs-link.md", "up-link.md"]) assert.ok(!tree.includes(bad), `${bad} left out`);
+  });
+
+  /** One MCP tool call as a bearer token holder, the way an agent makes it. */
+  const mcp = async (token: string, name: string, args: Record<string, unknown>) => {
+    const r = await fetch(`${stack!.url}/mcp`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "x-forwarded-for": `198.18.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+    const text = await r.text();
+    return { text, isError: /"isError":\s*true/.test(text) };
+  };
+
+  it("(N1) nobody but the owner or an administrator can close a session, over MCP as over HTTP: no route skips the check", async () => {
+    const id = await alice.api.createSession(kb, "alice's, not bob's");
+    await alice.api.exec(id, "echo alices-work > alices.md");
+    const closed = await mcp(bob.api.token, "lore_session_close", { session_id: id });
+    assert.equal(closed.isError, true, closed.text);
+    assert.match(closed.text, /not found/);
+    const still = await alice.api.exec(id, "cat alices.md");
+    assert.equal(still.json.stdout.trim(), "alices-work", "alice's session is still hers and still open");
+    const shell = await mcp(bob.api.token, "lore_shell", { session_id: id, command: "cat alices.md" });
+    assert.equal(shell.isError, true);
+    assert.equal((await mcp(alice.api.token, "lore_session_close", { session_id: id })).isError, false, "its owner can");
+  });
+
+  it("(N1) counts a person's guesses at session ids, and slows them down", async () => {
+    const ip = `198.18.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
+    const probe = () => fetch(`${stack!.url}/sessions/zzzzzz/events`, { headers: { authorization: `Bearer ${bob.api.token}`, "x-forwarded-for": ip } });
+    let last = 404; let n = 0;
+    while (last === 404 && n < 30 * Number(process.env.LORE_TEST_RATE_SCALE ?? 10) + 5) { last = (await probe()).status; n++; }
+    assert.equal(last, 429);
   });
 });
