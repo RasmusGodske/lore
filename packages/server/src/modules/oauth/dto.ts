@@ -3,6 +3,7 @@ import { zodDto } from "../api";
 
 export class AppDto extends zodDto(z.object({
   id: z.string(), name: z.string(), connected_at: z.string(), last_used_at: z.string().nullable(),
+  kind: z.enum(["app", "token"]).describe("app: connected by signing in; token: issued by an earlier version of lore, still working until disconnected"),
 })) {}
 
 export class ConnectRequestDto extends zodDto(z.object({

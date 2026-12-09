@@ -194,3 +194,26 @@ design handles it rather than assuming it away. Each session has its own workspa
 never interfere while working. The only interaction point is the landing at close, where
 lore merges what it can and keeps the rest on a side branch. Landings are serialized by one
 lock; nothing else locks.
+
+## Upgrading from the first version
+
+A server of the first version (one repository `knowledge.git`, users with tokens, no knowledge bases) is upgraded **in place, when the
+new version first starts on its data directory**; nothing is exported or re-entered.
+
+- The repository becomes the first knowledge base with its **whole history** (`main` is exactly where it was). Its
+  name is `LORE_FIRST_KNOWLEDGE_BASE` (default `Knowledge`; the slug is made from the name, or set with
+  `LORE_FIRST_KNOWLEDGE_BASE_SLUG`). The sandboxes' old branches (`session/<id>`) stay in it as history.
+- Every user is kept and becomes a **person**. A name shaped like an email address becomes their address. A name that is
+  not (a bot's name, a login) is **kept as it is and shown as needing an email address**: nobody is guessed to be a machine
+  account, and the administrator adds the address by hand (People) or leaves them. Each person gets **Read & write** on
+  the first knowledge base, as they had it; administrators stay administrators.
+- **Existing tokens keep working** and show on their person's page under Connected apps (as a token, with Disconnect).
+  People get no new tokens; they connect apps by signing in.
+- A session that was **open** keeps all its work: what it committed, what it never pushed, and what it never committed (new
+  files included) becomes one commit by its person on `unmerged/<session>`, flagged like a conflict (their agent opens a
+  session on that branch to fix it), and the session is closed. The workspace's own `.git` is never read.
+- Earlier sessions and their audit trail stay, attached to the first knowledge base; the sessions that landed work read as
+  `committed`.
+- A copy of the old database and repository is written first, as `upgrade-from-v1.tar.gz` in the data directory. If the upgrade stops half way, the next start finishes it; it never overwrites a knowledge base that is already there.
+- Afterwards the old tool is gone: the `lore` command-line client, the git remote and `LORE_REMOTE_*` settings, the mirror and
+  the sandboxes' network. See the deployment guide for what to change on the host.
